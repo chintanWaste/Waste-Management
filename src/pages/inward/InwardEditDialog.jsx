@@ -1,13 +1,17 @@
+import { X } from "lucide-react";
 import { useState } from "react";
 import Button from "../../components/common/Button";
 import Modal from "../../components/common/Modal";
-import { TextInput } from "../../components/common/Field";
+import PhotoUpload from "../../components/common/PhotoUpload";
+import { SelectInput, TextInput } from "../../components/common/Field";
 import { Banner } from "../../components/common/States";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import {
   SUPERVISOR_EDIT_DAYS, saveEntryEdit, withinSupervisorEditWindow,
 } from "../../services/adminService";
+import { viewUrl } from "../../services/drive";
+import { uploadPhotos } from "../../services/inwardService";
 import { date, kg } from "../../utils/format";
 import CategorySheet from "./CategorySheet";
 
@@ -17,6 +21,15 @@ import CategorySheet from "./CategorySheet";
  * A Super Admin's change is written immediately. A Supervisor's is saved as a
  * pending approval, and only within three days of the entry being created;
  * the entry keeps its original values until a Super Admin decides.
+ *
+ * `fields` are the columns besides the total that this source lets an editor
+ * change — the collection date, the vehicle, the area and so on. A caller that
+ * passes none gets the total on its own, which is how this dialog began.
+ *
+ * `photoField` names the column holding the entry's photo file ids, and turns
+ * on the photo editor. A photo that is taken off the entry keeps its file in
+ * Drive; only the entry stops pointing at it, so nothing that was once
+ * evidence is destroyed from a screen like this.
  *
  * `categorised` marks the sources whose total is broken down in
  * Entry_Categories — RRR on Wheels, Special collection and BWG
@@ -30,42 +43,94 @@ export default function InwardEditDialog({
   row,
   quantityField,
   label,
+  fields = [],
+  photoField,
+  photosRequired = false,
   categorised = false,
+  /** Optional caller check, e.g. one entry per vehicle per date. */
+  validate,
   onSaved,
   onClose,
 }) {
-  const { user, isSuperAdmin } = useAuth();
+  const { user, isAdmin } = useAuth();
   const toast = useToast();
 
   const originalTotal = Number(row?.[quantityField] ?? 0);
   // Each caller mounts this per row (`key` on the row's id) and only while a
-  // row is being edited, so the field can be seeded once from that row. It
+  // row is being edited, so the fields can be seeded once from that row. It
   // used to be mounted permanently behind the table, where this ran with no
   // row and left 0 in the box however many entries were opened afterwards.
   const [total, setTotal] = useState(() =>
     row?.[quantityField] == null ? "" : String(originalTotal)
   );
+  const [values, setValues] = useState(() =>
+    Object.fromEntries(fields.map((f) => [f.key, row?.[f.key] ?? ""]))
+  );
+
+  const originalPhotoIds = String(row?.[photoField] || "")
+    .split("|")
+    .map((id) => id.trim())
+    .filter(Boolean);
+  const [keptPhotos, setKeptPhotos] = useState(originalPhotoIds);
+  const [newPhotos, setNewPhotos] = useState([]);
+
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  const nextTotal = Number(total);
-  const valid = Number.isFinite(nextTotal) && nextTotal > 0;
-  const changed = valid && Math.abs(nextTotal - originalTotal) > 0.005;
-  const needsCategories = categorised && changed;
+  const setField = (key) => (e) =>
+    setValues((all) => ({ ...all, [key]: e.target.value }));
 
-  const inWindow = isSuperAdmin || withinSupervisorEditWindow(row);
+  const nextTotal = Number(total);
+  const totalValid = Number.isFinite(nextTotal) && nextTotal > 0;
+  const totalChanged = totalValid && Math.abs(nextTotal - originalTotal) > 0.005;
+
+  const fieldsChanged = fields.some(
+    (f) => String(values[f.key] ?? "") !== String(row?.[f.key] ?? "")
+  );
+  const photosChanged =
+    Boolean(photoField) &&
+    (newPhotos.length > 0 || keptPhotos.length !== originalPhotoIds.length);
+
+  const changed = totalChanged || fieldsChanged || photosChanged;
+
+  const missing = fields.find((f) => f.required && !String(values[f.key] ?? "").trim());
+  const photoCount = keptPhotos.length + newPhotos.length;
+  const photosMissing = Boolean(photoField) && photosRequired && photoCount === 0;
+
+  // The caller knows the rules that span rows, such as one entry per vehicle
+  // per date; it is given the values as they would be saved.
+  const clash = validate?.({ ...row, ...values, [quantityField]: String(nextTotal) }) || "";
+
+  const inWindow = isAdmin || withinSupervisorEditWindow(row);
+  const needsCategories = categorised && totalChanged;
+  const canSubmit =
+    inWindow && totalValid && changed && !missing && !photosMissing && !clash && !saving;
 
   const save = async (categories) => {
     setSaving(true);
     setError("");
     try {
+      const newValues = { ...values, [quantityField]: String(nextTotal) };
+
+      if (photoField) {
+        /*
+         * Uploaded before the write, so a failed upload never leaves the entry
+         * pointing at a photo that does not exist. A Supervisor's edit uploads
+         * too — the ids only reach the entry if the change is approved.
+         */
+        const uploaded = newPhotos.length
+          ? await uploadPhotos(newPhotos, row[tab.idColumn])
+          : [];
+        newValues[photoField] = [...keptPhotos, ...uploaded].join("|");
+      }
+
       const result = await saveEntryEdit({
         tab,
         recordId: row[tab.idColumn],
         record: row,
-        newValues: { [quantityField]: String(nextTotal) },
+        newValues,
         categories,
-        isSuperAdmin,
+        appliesDirectly: isAdmin,
         user,
       });
 
@@ -74,7 +139,7 @@ export default function InwardEditDialog({
       } else {
         toast.success(
           "Sent for approval",
-          `${label} stays at ${kg(originalTotal)} until a Super Admin approves the change.`
+          `${label} keeps its current values until a Super Admin approves the change.`
         );
       }
       onSaved?.(result);
@@ -93,7 +158,7 @@ export default function InwardEditDialog({
       subtitle={label}
       onClose={onClose}
       busy={saving}
-      busyText={isSuperAdmin ? "Saving the change…" : "Sending for approval…"}
+      busyText={isAdmin ? "Saving the change…" : "Sending for approval…"}
     >
       {error && (
         <div style={{ marginBottom: 16 }}><Banner tone="danger">{error}</Banner></div>
@@ -109,7 +174,7 @@ export default function InwardEditDialog({
         </div>
       )}
 
-      {inWindow && !isSuperAdmin && (
+      {inWindow && !isAdmin && (
         <div style={{ marginBottom: 16 }}>
           <Banner tone="info">
             Your change is saved for a Super Admin to approve. Until then the entry
@@ -119,7 +184,40 @@ export default function InwardEditDialog({
       )}
 
       <div className="formgrid">
-        <TextInput label="Recorded on" value={date(row?.Collection_Date)} disabled />
+        {fields.map((field) =>
+          field.type === "select" ? (
+            <SelectInput
+              key={field.key}
+              label={field.label}
+              required={field.required}
+              value={values[field.key] ?? ""}
+              disabled={!inWindow}
+              options={field.options || []}
+              placeholder={field.placeholder}
+              hint={field.hint}
+              onChange={setField(field.key)}
+            />
+          ) : (
+            <TextInput
+              key={field.key}
+              label={field.label}
+              required={field.required}
+              type={field.type || "text"}
+              min={field.min}
+              max={field.max}
+              value={values[field.key] ?? ""}
+              disabled={!inWindow}
+              hint={field.hint}
+              onChange={setField(field.key)}
+            />
+          )
+        )}
+
+        {/* The date is read-only for a source that does not list it above. */}
+        {!fields.some((f) => f.key === "Collection_Date") && (
+          <TextInput label="Recorded on" value={date(row?.Collection_Date)} disabled />
+        )}
+
         <TextInput
           label="Total waste collected (kg)"
           required
@@ -132,6 +230,54 @@ export default function InwardEditDialog({
           onChange={(e) => setTotal(e.target.value)}
         />
       </div>
+
+      {clash && (
+        <div style={{ marginTop: 14 }}><Banner tone="danger">{clash}</Banner></div>
+      )}
+
+      {photoField && (
+        <div style={{ marginTop: 18 }}>
+          <div className="field__label" style={{ marginBottom: 8 }}>
+            Photos{photosRequired && <span className="req">*</span>}
+          </div>
+
+          {keptPhotos.length > 0 && (
+            <div className="u-row u-wrap" style={{ gap: 8, marginBottom: 10 }}>
+              {keptPhotos.map((id) => (
+                <span key={id} className="chip">
+                  <a href={viewUrl(id)} target="_blank" rel="noreferrer">Photo</a>
+                  {inWindow && (
+                    <button
+                      type="button"
+                      className="chip__remove"
+                      aria-label="Remove this photo from the entry"
+                      title="Remove from the entry — the file stays in Drive"
+                      onClick={() => setKeptPhotos((ids) => ids.filter((x) => x !== id))}
+                    >
+                      <X size={12} aria-hidden="true" />
+                    </button>
+                  )}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {inWindow && (
+            <PhotoUpload
+              label="Add photos"
+              value={newPhotos}
+              onChange={setNewPhotos}
+              maxFiles={Math.max(0, 5 - keptPhotos.length)}
+            />
+          )}
+
+          {photosMissing && (
+            <div className="field__error">
+              An entry of this kind has to keep at least one photo.
+            </div>
+          )}
+        </div>
+      )}
 
       {needsCategories ? (
         <div style={{ marginTop: 18 }}>
@@ -153,19 +299,21 @@ export default function InwardEditDialog({
           <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>
             Cancel
           </Button>
-          <Button
-            type="button"
-            onClick={() => save()}
-            disabled={!inWindow || !valid || !changed || saving}
-          >
-            {isSuperAdmin ? "Save change" : "Send for approval"}
+          <Button type="button" onClick={() => save()} disabled={!canSubmit}>
+            {isAdmin ? "Save change" : "Send for approval"}
           </Button>
         </div>
       )}
 
-      {inWindow && valid && !changed && !needsCategories && (
+      {inWindow && !changed && !needsCategories && (
         <p className="u-small u-muted" style={{ textAlign: "right", marginTop: 8 }}>
-          Change the total to enable this button.
+          Change something to enable this button.
+        </p>
+      )}
+
+      {inWindow && changed && missing && !needsCategories && (
+        <p className="u-small u-muted" style={{ textAlign: "right", marginTop: 8 }}>
+          {missing.label} is required.
         </p>
       )}
     </Modal>

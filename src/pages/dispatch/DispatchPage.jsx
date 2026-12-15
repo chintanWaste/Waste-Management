@@ -15,7 +15,7 @@ import MmrfDispatchTab from "./MmrfDispatchTab";
 const SOURCES = ["MMRF", "SPECIAL", "RRR", "BWG"];
 
 export default function DispatchPage() {
-  const { canUseSource, isSuperAdmin, user } = useAuth();
+  const { canUseSource, isAdmin, user } = useAuth();
 
   const { data, loading, error, reload } = useSheets([
     "vendors", "mmrfs", "inwardMmrf",
@@ -33,7 +33,7 @@ export default function DispatchPage() {
         description="Send waste to a vendor. Available stock counts inward up to the day before the dispatch date, minus dispatches already made — stock can never go negative."
       />
 
-      {!isSuperAdmin && (
+      {!isAdmin && (
         <div style={{ marginBottom: 16 }}>
           <Banner tone="info">
             Showing only your assigned sources: {user?.sources?.join(", ") || "none"}.

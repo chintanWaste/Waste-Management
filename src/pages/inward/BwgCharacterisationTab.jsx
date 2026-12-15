@@ -2,18 +2,23 @@ import { useMemo, useState } from "react";
 import { Layers, Pencil } from "lucide-react";
 import Badge from "../../components/common/Badge";
 import Card from "../../components/common/Card";
+import ConfirmDialog from "../../components/common/ConfirmDialog";
 import DataTable from "../../components/common/DataTable";
 import { SelectInput } from "../../components/common/Field";
 import { Banner, EmptyState } from "../../components/common/States";
 import Button from "../../components/common/Button";
+import Modal from "../../components/common/Modal";
+import RecordDetails from "../../components/common/RecordDetails";
+import { rowActionsColumn } from "../../components/common/rowActions";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import { useSheets } from "../../hooks/useSheets";
 import { saveCategoryLines, saveCharacterisation } from "../../services/inwardService";
 import { date, kg, today } from "../../utils/format";
-import { BWG_CHARACTERISATION } from "../../config/driveSchema";
+import { BWG_CHARACTERISATION, isWriteConfigured } from "../../config/driveSchema";
 import CategorySheet from "./CategorySheet";
 import InwardEditDialog from "./InwardEditDialog";
+import { useEntryDelete } from "./useEntryDelete";
 
 /**
  * Section 12.6 — BWG characterisation, by vendor, per day.
@@ -24,7 +29,7 @@ import InwardEditDialog from "./InwardEditDialog";
  * complete. Categories are recorded per vendor per day, never per BWG.
  */
 export default function BwgCharacterisationTab() {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const toast = useToast();
   const { data, loading, error, reload } = useSheets([
     "vendors", "inwardBwg", "bwgCharacterisation", "entryCategories",
@@ -34,6 +39,16 @@ export default function BwgCharacterisationTab() {
   const [vendorCode, setVendorCode] = useState("");
   const [characterising, setCharacterising] = useState(null);
   const [editing, setEditing] = useState(null);
+  const [viewing, setViewing] = useState(null);
+
+  const entryLabel = (row) =>
+    `${row.Characterisation_Id} — ${row.Vendor_Code} on ${date(row.Collection_Date)}`;
+
+  const { confirming, setConfirming, removing, confirmDelete } = useEntryDelete({
+    tab: BWG_CHARACTERISATION,
+    labelFor: entryLabel,
+    onDone: reload,
+  });
 
   const vendorName = useMemo(
     () => Object.fromEntries(data.vendors.map((v) => [v.Vendor_Code, v.Vendor_Name])),
@@ -208,7 +223,7 @@ export default function BwgCharacterisationTab() {
               { key: "Total_Collected_Kg", header: "Total", align: "right", render: (r) => kg(r.Total_Collected_Kg) },
               { key: "Characterisation", header: "Status", render: (r) => <Badge>{r.Characterisation}</Badge> },
               {
-                key: "actions", header: "Actions", sortable: false, align: "center",
+                key: "categorise", header: "", sortable: false, align: "center",
                 exportValue: () => "",
                 render: (r) => (
                   <div className="u-row" style={{ gap: 4, justifyContent: "center" }}>
@@ -229,22 +244,68 @@ export default function BwgCharacterisationTab() {
                         Categories
                       </button>
                     )}
-                    <button
-                      type="button"
-                      className="btn btn--ghost btn--sm"
-                      onClick={() => setEditing(r)}
-                      title={`Edit ${r.Characterisation_Id}`}
-                    >
-                      <Pencil size={13} aria-hidden="true" />
-                      Edit
-                    </button>
                   </div>
                 ),
               },
+              rowActionsColumn({
+                idKey: "Characterisation_Id",
+                canWrite: isWriteConfigured(),
+                busyId: removing,
+                labelFor: (r) => r.Characterisation_Id,
+                onView: setViewing,
+                onEdit: setEditing,
+                // Deleting takes the characterisation and its break-up out of
+                // stock and the certificates built on it, so it is the one
+                // action a supervisor cannot send for approval.
+                onDelete: isAdmin ? setConfirming : undefined,
+              }),
             ]}
           />
         </Card>
       </div>
+
+      <Modal
+        open={Boolean(viewing)}
+        title={viewing?.Characterisation_Id || ""}
+        subtitle={
+          viewing ? `${viewing.Vendor_Code} on ${date(viewing.Collection_Date)}` : ""
+        }
+        onClose={() => setViewing(null)}
+      >
+        <RecordDetails
+          tab={BWG_CHARACTERISATION.tab}
+          row={viewing}
+          hide={["Characterisation_Id"]}
+        />
+        <div className="formactions">
+          <Button variant="secondary" onClick={() => setViewing(null)}>Close</Button>
+          {viewing && isWriteConfigured() && (
+            <Button onClick={() => { setEditing(viewing); setViewing(null); }}>
+              <Pencil size={14} aria-hidden="true" />
+              Edit
+            </Button>
+          )}
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(confirming)}
+        title="Delete this characterisation?"
+        subtitle={confirming ? entryLabel(confirming) : ""}
+        message={
+          confirming
+            ? `${kg(confirming.Total_Collected_Kg)} and its category break-up will be ` +
+              "removed from the sheet. The BWG daily entries it was built from stay as " +
+              "they are, so the day can be characterised again."
+            : ""
+        }
+        note="A full copy is archived to Deleted_Items before the rows are removed, so it can still be restored."
+        confirmLabel="Delete characterisation"
+        busy={Boolean(removing)}
+        busyText="Deleting and archiving…"
+        onConfirm={confirmDelete}
+        onCancel={() => setConfirming(null)}
+      />
 
       {editing && (
         <InwardEditDialog

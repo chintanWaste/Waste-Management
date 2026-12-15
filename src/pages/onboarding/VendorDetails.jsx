@@ -1,5 +1,6 @@
 import { ExternalLink } from "lucide-react";
 import Badge from "../../components/common/Badge";
+import { useUserNames } from "../../hooks/useUserNames";
 import { viewUrl } from "../../services/drive";
 import { date, dateTime } from "../../utils/format";
 
@@ -30,6 +31,8 @@ function Section({ title, children }) {
  * not display because they are not editable.
  */
 export default function VendorDetails({ vendor }) {
+  const { nameOf } = useUserNames();
+
   if (!vendor) return null;
 
   const documents = vendor.Documents_File_Id;
@@ -75,6 +78,7 @@ export default function VendorDetails({ vendor }) {
       <Section title="Bank Details">
         <Detail label="Bank Account Name">{vendor.Bank_Account_Name}</Detail>
         <Detail label="Bank Name">{vendor.Bank_Name}</Detail>
+        <Detail label="Bank Address">{vendor.Bank_Address}</Detail>
         <Detail label="Account Number">{vendor.Account_Number}</Detail>
         <Detail label="Branch Name">{vendor.Branch_Name}</Detail>
         <Detail label="IFSC Code">{vendor.IFSC_Code}</Detail>
@@ -97,11 +101,12 @@ export default function VendorDetails({ vendor }) {
       </Section>
 
       <Section title="Record">
-        <Detail label="Created By">{vendor.Created_By}</Detail>
+        {/* The sheet stores the User_Id; the reader wants the person. */}
+        <Detail label="Created By">{nameOf(vendor.Created_By)}</Detail>
         <Detail label="Created On">
           {vendor.Created_On ? dateTime(vendor.Created_On) : ""}
         </Detail>
-        <Detail label="Updated By">{vendor.Updated_By}</Detail>
+        <Detail label="Updated By">{nameOf(vendor.Updated_By)}</Detail>
         <Detail label="Updated On">
           {vendor.Updated_On ? dateTime(vendor.Updated_On) : ""}
         </Detail>

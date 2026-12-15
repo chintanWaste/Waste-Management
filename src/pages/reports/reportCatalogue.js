@@ -2,7 +2,8 @@
  * The six reports of section 16, and the filters each one offers.
  *
  * `source` is the source type a Supervisor must be assigned to in order to
- * generate the report. `superAdminOnly` hides the Vendor report from them.
+ * generate the report. `adminOnly` hides the Vendor report from them: it
+ * reports on vendor onboarding and financials, which is Admin work.
  */
 
 import {
@@ -39,7 +40,7 @@ export const REPORTS = [
     label: "Vendor report",
     description:
       "Kg collected via linked BWGs, dispatched by category and purpose, financials, certificates and diversion certificates.",
-    superAdminOnly: true,
+    adminOnly: true,
     filters: ["vendor"],
     build: vendorReport,
   },
@@ -60,9 +61,9 @@ export const REPORTS = [
 ];
 
 /** The reports this user may generate (section 16). */
-export function visibleReports({ isSuperAdmin, canUseSource }) {
+export function visibleReports({ isAdmin, canUseSource }) {
   return REPORTS.filter((report) => {
-    if (report.superAdminOnly && !isSuperAdmin) return false;
+    if (report.adminOnly && !isAdmin) return false;
     if (report.source && !canUseSource(report.source)) return false;
     return true;
   });

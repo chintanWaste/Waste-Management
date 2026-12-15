@@ -24,6 +24,8 @@ const n = (value) => {
 
 const live = (row) => String(row.Status || "Active").toLowerCase() !== "deleted";
 
+const isActive = (row) => String(row.Status || "Active").toLowerCase() === "active";
+
 const kg2 = (value) => Number(n(value).toFixed(2));
 
 /** Sum a column, grouped by another column. */
@@ -256,6 +258,14 @@ export function vendorReport({ data, range, vendorCode, certificateGroups }) {
       (d) => live(d) && d.Vendor_Code === code && inPeriod(d.Dispatch_Date, range)
     );
     const dispatchedKg = toVendor.reduce((sum, d) => sum + n(d.Total_Quantity_Kg), 0);
+
+    /*
+     * A deactivated vendor is left out unless they actually traded in the
+     * period. Reporting every closed vendor as a row of zeros buries the ones
+     * still in service, while dropping a vendor who collected in January would
+     * make a January report wrong.
+     */
+    if (!vendorCode && !isActive(vendor) && !collectedKg && !dispatchedKg) continue;
 
     collected.push({
       Vendor: `${code} — ${vendor.Vendor_Name}`,

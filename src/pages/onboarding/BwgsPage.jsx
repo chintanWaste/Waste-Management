@@ -1,19 +1,23 @@
-import { useCallback, useEffect, useState } from "react";
-import { ExternalLink, Pencil, Plus } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ExternalLink, Pencil, Plus, X } from "lucide-react";
 import Badge from "../../components/common/Badge";
 import Button from "../../components/common/Button";
 import Card from "../../components/common/Card";
 import ConfirmDialog from "../../components/common/ConfirmDialog";
 import DataTable from "../../components/common/DataTable";
+import { SearchBox, SelectInput } from "../../components/common/Field";
 import Modal from "../../components/common/Modal";
 import PageHeader from "../../components/common/PageHeader";
 import RecordDetails from "../../components/common/RecordDetails";
-import { rowActionsColumn } from "../../components/common/rowActions";
+import Switch from "../../components/common/Switch";
+import { isDeletedRow, rowActionsColumn } from "../../components/common/rowActions";
+import { SETTING } from "../../config/appConfig";
 import { BWGS, isWriteConfigured } from "../../config/driveSchema";
 import { useAuth } from "../../context/AuthContext";
+import { useSettings } from "../../context/SettingsContext";
 import { useToast } from "../../context/ToastContext";
 import { viewUrl } from "../../services/drive";
-import { deleteBwg, loadBwgDirectory } from "../../services/bwgService";
+import { deleteBwg, loadBwgDirectory, setBwgStatus } from "../../services/bwgService";
 import { date } from "../../utils/format";
 import BwgForm from "./BwgForm";
 
@@ -22,6 +26,7 @@ export default function BwgsPage() {
   const { user } = useAuth();
   const toast = useToast();
   const canSave = isWriteConfigured();
+  const { list } = useSettings();
 
   const [formOpen, setFormOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -29,9 +34,17 @@ export default function BwgsPage() {
   const [viewing, setViewing] = useState(null);
   const [confirming, setConfirming] = useState(null);
   const [removing, setRemoving] = useState("");
+  const [switching, setSwitching] = useState("");
   const [rows, setRows] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+
+  // Directory filters (8.2): a name search, and the three fields a BWG is
+  // normally looked up by.
+  const [query, setQuery] = useState("");
+  const [typeFilter, setTypeFilter] = useState("");
+  const [areaFilter, setAreaFilter] = useState("");
+  const [operationFilter, setOperationFilter] = useState("");
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -68,6 +81,95 @@ export default function BwgsPage() {
     }
   }, [confirming, toast, user]);
 
+  /**
+   * Active / Inactive straight from the directory.
+   *
+   * The row is patched before the write is confirmed and put back if the sheet
+   * refuses, so the switch answers the click at once without ever showing a
+   * state the sheet does not hold.
+   */
+  const toggleStatus = useCallback(
+    async (row, nextActive) => {
+      const previous = row.Status || "Active";
+      const next = nextActive ? "Active" : "Inactive";
+      const show = (status) =>
+        setRows((prev) =>
+          prev.map((r) => (r.BWG_Code === row.BWG_Code ? { ...r, Status: status } : r))
+        );
+
+      setSwitching(row.BWG_Code);
+      show(next);
+      try {
+        await setBwgStatus({ code: row.BWG_Code, status: next, user });
+        toast.success(
+          `${row.BWG_Name} is now ${next.toLowerCase()}`,
+          next === "Inactive"
+            ? "It will no longer be listed for daily inward entry."
+            : "It can be recorded against again."
+        );
+      } catch (err) {
+        show(previous);
+        toast.error("Could not change the status", err.message);
+      } finally {
+        setSwitching("");
+      }
+    },
+    [toast, user]
+  );
+
+  /**
+   * Dropdown options are the values the directory actually holds, put in the
+   * order of the Settings list so they read the same way as the form.
+   *
+   * Offering the whole Settings list instead would let a filter be chosen that
+   * empties the table while the data is perfectly fine — an area with no BWG in
+   * it yet is a configuration detail, not something to search for.
+   */
+  const optionsFor = useCallback(
+    (key, settingKey) => {
+      const present = new Set(
+        rows.map((r) => String(r[key] || "").trim()).filter(Boolean)
+      );
+      const ordered = list(settingKey).filter((option) => present.has(option));
+      // Anything typed straight into the sheet still has to be filterable.
+      const extras = [...present].filter((v) => !ordered.includes(v)).sort();
+      return [...ordered, ...extras];
+    },
+    [rows, list]
+  );
+
+  const typeOptions = useMemo(() => optionsFor("BWG_Type", SETTING.bwgTypes), [optionsFor]);
+  const areaOptions = useMemo(() => optionsFor("Area", SETTING.areas), [optionsFor]);
+  const operationOptions = useMemo(
+    () => optionsFor("Operation_Type", SETTING.operationTypes),
+    [optionsFor]
+  );
+
+  /**
+   * The name search is a plain substring match, so half a name typed from
+   * memory still finds the BWG. Only the name is searched — the code and the
+   * other columns have their own filters.
+   */
+  const visibleRows = useMemo(() => {
+    const name = query.trim().toLowerCase();
+    return rows.filter((r) => {
+      if (name && !String(r.BWG_Name || "").toLowerCase().includes(name)) return false;
+      if (typeFilter && r.BWG_Type !== typeFilter) return false;
+      if (areaFilter && r.Area !== areaFilter) return false;
+      if (operationFilter && r.Operation_Type !== operationFilter) return false;
+      return true;
+    });
+  }, [rows, query, typeFilter, areaFilter, operationFilter]);
+
+  const filtered = query || typeFilter || areaFilter || operationFilter;
+
+  const clearFilters = () => {
+    setQuery("");
+    setTypeFilter("");
+    setAreaFilter("");
+    setOperationFilter("");
+  };
+
   const columns = [
     {
       key: "BWG_Code", header: "Code",
@@ -89,13 +191,30 @@ export default function BwgsPage() {
       render: (r) =>
         r.Linked_Vendor || <span className="u-muted">Not linked</span>,
     },
+    { key: "MoU_Type", header: "MoU" },
+    {
+      key: "MoU_End_Date", header: "MoU Ends",
+      render: (r) => date(r.MoU_End_Date),
+    },
     {
       key: "Onboarding_Date", header: "Onboarded",
       render: (r) => date(r.Onboarding_Date),
     },
     {
       key: "Status", header: "Status",
-      render: (r) => <Badge>{r.Status || "Active"}</Badge>,
+      // A deleted row keeps its badge: there is nothing to switch it between.
+      render: (r) =>
+        isDeletedRow(r) ? (
+          <Badge>{r.Status}</Badge>
+        ) : (
+          <Switch
+            checked={String(r.Status || "Active").toLowerCase() === "active"}
+            busy={switching === r.BWG_Code}
+            disabled={!canSave}
+            label={`${r.BWG_Name} status`}
+            onChange={(next) => toggleStatus(r, next)}
+          />
+        ),
     },
     {
       key: "Documents_File_Id", header: "Documents", sortable: false,
@@ -201,15 +320,63 @@ export default function BwgsPage() {
         onCancel={() => setConfirming(null)}
       />
 
+      <div className="filterbar">
+        <div className="field" style={{ minWidth: 240 }}>
+          <label className="field__label">BWG Name</label>
+          <SearchBox
+            value={query}
+            onChange={setQuery}
+            placeholder="Search a BWG name…"
+          />
+        </div>
+        <SelectInput
+          label="Type"
+          value={typeFilter}
+          onChange={(e) => setTypeFilter(e.target.value)}
+          options={typeOptions}
+          placeholder="All types"
+          emptyHint="No BWGs to filter yet"
+        />
+        <SelectInput
+          label="Area"
+          value={areaFilter}
+          onChange={(e) => setAreaFilter(e.target.value)}
+          options={areaOptions}
+          placeholder="All areas"
+          emptyHint="No BWGs to filter yet"
+        />
+        <SelectInput
+          label="Operation Type"
+          value={operationFilter}
+          onChange={(e) => setOperationFilter(e.target.value)}
+          options={operationOptions}
+          placeholder="All operation types"
+          emptyHint="No BWGs to filter yet"
+        />
+        {filtered && (
+          <div className="field" style={{ minWidth: 0 }}>
+            <Button variant="secondary" onClick={clearFilters}>
+              <X size={14} aria-hidden="true" />
+              Clear
+            </Button>
+          </div>
+        )}
+      </div>
+
       <Card title="BWG Directory" flush>
         <DataTable
           columns={columns}
-          rows={rows}
+          /* Filtered here, so the export and the record count follow the
+             filters rather than the whole sheet. */
+          rows={visibleRows}
           loading={loading}
           error={error}
           onRetry={load}
+          // The filter bar owns the search, so the table does not offer a
+          // second box that searches different things.
+          searchable={false}
           exportName="BWGs"
-          emptyText="No BWGs onboarded yet"
+          emptyText={filtered ? "No BWG matches these filters" : "No BWGs onboarded yet"}
         />
       </Card>
     </>

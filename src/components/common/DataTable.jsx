@@ -21,6 +21,8 @@ export default function DataTable({
   exportName,
   exportTitle,
   exportMeta,
+  exportPdfColumns,
+  exportExcelColumns,
   emptyText = "No records yet",
 }) {
   const [query, setQuery] = useState("");
@@ -75,6 +77,8 @@ export default function DataTable({
                 title={exportTitle || exportName.replace(/_/g, " ")}
                 meta={exportMeta}
                 columns={columns}
+                pdfColumns={exportPdfColumns}
+                excelColumns={exportExcelColumns}
                 rows={sorted}
               />
             )}

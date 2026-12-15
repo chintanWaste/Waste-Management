@@ -1,14 +1,23 @@
 /**
  * Left-hand menu (section 2 of the specification).
  *
- * `superAdminOnly: true` hides the item from Supervisors entirely — section 3.2
- * requires menus a user may not use to be hidden, not just disabled.
+ * `minRole` is the lowest role that may see an entry; anything without one is
+ * open to every signed-in user. Entries a user may not use are hidden rather
+ * than disabled, which is what section 3.2 asks for.
+ *
+ * The three roles divide the menu in two places: Set-up and Certificates are
+ * closed to Supervisors, and Administration is closed to everyone but a Super
+ * Admin — so an Admin sees the menu from the top down to Reports.
+ *
+ * The split is clean at the top: a Super Admin sees the Administration pages
+ * alone, with none of the operational menu, which `visibleMenu` builds below.
  */
 
 import {
   BadgeCheck, Boxes, Download, FileBarChart,
   LayoutDashboard, Link2, ListChecks, Settings, Truck, UserPlus,
 } from "lucide-react";
+import { ROLES, roleReaches } from "../../config/appConfig";
 
 export const MENU = [
   {
@@ -19,13 +28,13 @@ export const MENU = [
   },
   {
     label: "Set-up",
-    superAdminOnly: true,
+    minRole: ROLES.ADMIN,
     items: [
       {
         key: "onboarding",
         label: "Onboarding",
         icon: UserPlus,
-        superAdminOnly: true,
+        minRole: ROLES.ADMIN,
         children: [
           { key: "vendors", label: "Vendors", path: "/onboarding/vendors" },
           { key: "bwgs", label: "BWGs", path: "/onboarding/bwgs" },
@@ -38,7 +47,7 @@ export const MENU = [
         label: "BWG–Vendor linkage",
         icon: Link2,
         path: "/linkage",
-        superAdminOnly: true,
+        minRole: ROLES.ADMIN,
       },
     ],
   },
@@ -53,7 +62,7 @@ export const MENU = [
         label: "Certificates",
         icon: BadgeCheck,
         path: "/certificates",
-        superAdminOnly: true,
+        minRole: ROLES.ADMIN,
       },
     ],
   },
@@ -65,7 +74,7 @@ export const MENU = [
         key: "admin",
         label: "Administration",
         icon: Settings,
-        superAdminOnly: true,
+        minRole: ROLES.SUPER_ADMIN,
         children: [
           { key: "users", label: "Users", path: "/admin/users" },
           { key: "supervisors", label: "Supervisors", path: "/admin/supervisors" },
@@ -81,19 +90,45 @@ export const MENU = [
   },
 ];
 
-/** Keep only what this role may see. */
-export function visibleMenu(isSuperAdmin) {
-  if (isSuperAdmin) return MENU;
-  return MENU.filter((group) => !group.superAdminOnly)
+/** The Administration entry, found by key rather than by position. */
+const adminEntry = () =>
+  MENU.flatMap((group) => group.items).find((item) => item.key === "admin");
+
+/**
+ * What a Super Admin sees: the Administration pages and nothing else.
+ *
+ * A Super Admin administers the system rather than working in it, so the
+ * operational half of the menu — Dashboard, Set-up, Operations, Reports —
+ * is left to Admins and Supervisors. The Administration children are lifted
+ * to the top level because they are now the whole menu, and so need no
+ * collapsing entry to reach them.
+ */
+function superAdminMenu() {
+  const admin = adminEntry();
+  if (!admin?.children?.length) return [];
+
+  return [{
+    label: admin.label,
+    items: admin.children.map((child) => ({ ...child })),
+  }];
+}
+
+/** Keep only what this role may see. `role` is the Role column's own wording. */
+export function visibleMenu(role) {
+  if (roleReaches(role, ROLES.SUPER_ADMIN)) return superAdminMenu();
+
+  const allowed = (entry) => !entry.minRole || roleReaches(role, entry.minRole);
+
+  return MENU.filter(allowed)
     .map((group) => ({
       ...group,
-      items: group.items
-        .filter((item) => !item.superAdminOnly)
-        .map((item) => ({
-          ...item,
-          children: item.children?.filter((c) => !c.superAdminOnly),
-        })),
+      items: group.items.filter(allowed).map((item) => ({
+        ...item,
+        children: item.children?.filter(allowed),
+      })),
     }))
+    // A group whose every item was filtered out would otherwise leave its
+    // heading behind with nothing under it.
     .filter((group) => group.items.length > 0);
 }
 
@@ -107,4 +142,16 @@ export function titleForPath(pathname) {
     }
   }
   return { title: "Dashboard", crumb: "Overview" };
+}
+
+/**
+ * Where a role lands when it arrives at the site root or signs in.
+ *
+ * The Dashboard is no longer every role's home: a Super Admin's menu starts
+ * at the Administration pages, so sending them to a screen their own menu
+ * does not list would leave them with no way back to it.
+ */
+export function homePath(role) {
+  const [first] = visibleMenu(role);
+  return first?.items?.[0]?.path || first?.items?.[0]?.children?.[0]?.path || "/dashboard";
 }

@@ -27,6 +27,7 @@ export const EMPTY_VENDOR = {
   MoU_End_Date: "",
   Bank_Account_Name: "",
   Bank_Name: "",
+  Bank_Address: "",
   Account_Number: "",
   Account_Number_Confirm: "",
   Branch_Name: "",
@@ -100,6 +101,7 @@ export function makeVendorRules({
 
     Bank_Account_Name: r.orgName("Bank Account Name", { max: 120 }),
     Bank_Name: r.orgName("Bank Name", { max: 100 }),
+    Bank_Address: r.address("Bank Address", { min: 6 }),
     Account_Number: r.accountNumber(),
     Account_Number_Confirm: r.confirmMatch(
       "Account_Number", "Re-entered Account Number", "account number"
@@ -135,6 +137,7 @@ export function vendorToForm(row = {}) {
     MoU_End_Date: value("MoU_End_Date"),
     Bank_Account_Name: value("Bank_Account_Name"),
     Bank_Name: value("Bank_Name"),
+    Bank_Address: value("Bank_Address"),
     Account_Number: value("Account_Number"),
     // Already confirmed when the vendor was created; re-typing it to edit an
     // unrelated field would be busywork.

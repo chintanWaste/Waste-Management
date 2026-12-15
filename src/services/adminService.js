@@ -102,7 +102,7 @@ export async function createUser({ values, user }) {
 export async function updateUser({ userId, values, user }) {
   requireWrite();
 
-  await updateRow(USERS.tab, USERS.idColumn, userId, {
+  const patch = {
     Full_Name: values.Full_Name.trim(),
     Role: values.Role,
     Assigned_Source_Types: (values.Assigned_Source_Types || []).join("|"),
@@ -111,9 +111,25 @@ export async function updateUser({ userId, values, user }) {
     Email: values.Email || "",
     Updated_By: user?.id || "",
     Updated_On: new Date().toISOString(),
-  });
+  };
 
-  return { id: userId };
+  /*
+   * A password set here replaces the current one, exactly as a reset does,
+   * and the user is made to change it at their next sign-in: whoever typed it
+   * knows it, so it cannot stay as their private password.
+   *
+   * An empty box means "leave the password alone" — the column is not touched
+   * at all, so an edit of a phone number can never blank somebody's sign-in.
+   */
+  const password = String(values.Password || "").trim();
+  if (password) {
+    patch.Password_Hash = password;
+    patch.Must_Change_Password = "Yes";
+  }
+
+  await updateRow(USERS.tab, USERS.idColumn, userId, patch);
+
+  return { id: userId, password };
 }
 
 export async function setUserStatus({ userId, status }) {
@@ -271,16 +287,19 @@ export async function requestApproval({
 /**
  * Save an edit to an inward or dispatch entry, by whoever is making it.
  *
- * A Super Admin's edit is written straight away; a Supervisor's becomes a
- * pending approval, and only inside the three-day window (section 3.2).
- * Returns what happened so the screen can say so.
+ * An Admin's or Super Admin's edit is written straight away; a Supervisor's
+ * becomes a pending approval, and only inside the three-day window (section
+ * 3.2). Returns what happened so the screen can say so.
+ *
+ * The caller decides which it is and says so through `appliesDirectly`, rather
+ * than this having to know the role vocabulary.
  */
 export async function saveEntryEdit({
-  tab, recordId, record, newValues, categories, isSuperAdmin, user,
+  tab, recordId, record, newValues, categories, appliesDirectly, user,
 }) {
   requireWrite();
 
-  if (isSuperAdmin) {
+  if (appliesDirectly) {
     await updateRow(tab.tab, tab.idColumn, recordId, {
       ...newValues,
       Updated_By: user?.id || "",

@@ -211,6 +211,10 @@ export function VendorBankSection({ form }) {
         {...field("IFSC_Code")}
         onChange={(e) => form.setValue("IFSC_Code", e.target.value.toUpperCase())}
       />
+
+      <div className="formgrid--full">
+        <TextArea label="Bank Address" required rows={2} {...field("Bank_Address")} />
+      </div>
     </Section>
   );
 }

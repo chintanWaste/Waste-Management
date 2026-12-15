@@ -11,6 +11,7 @@
 
 import { APP } from "../config/appConfig";
 import { dateTime, date as fmtDate } from "./format";
+import { drawLogo, loadLogo } from "./logo";
 
 const stamp = () => new Date().toISOString().slice(0, 10);
 
@@ -90,21 +91,32 @@ export async function exportPdf({
   const width = doc.internal.pageSize.getWidth();
 
   // ---- title block ----
+  /*
+   * The Chintan logo sits in the top left corner, with the title block moved
+   * right to clear it. The logo is fetched over the network, so a blocked or
+   * missing image simply leaves the text where it was rather than failing the
+   * export.
+   */
+  const logo = await loadLogo(APP.logoUrl);
+  const logoWidth = drawLogo(doc, logo, { x: 40, y: 26, maxWidth: 96, maxHeight: 44 });
+  const textX = logoWidth ? 40 + logoWidth + 14 : 40;
+
   doc.setFont("helvetica", "bold");
   doc.setFontSize(14);
   doc.setTextColor(15, 61, 46);
-  doc.text(title, 40, 46);
+  doc.text(title, textX, 46);
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(9);
   doc.setTextColor(90, 100, 95);
-  doc.text(APP.org, 40, 62);
-  if (subtitle) doc.text(subtitle, 40, 76);
+  doc.text(APP.org, textX, 62);
+  if (subtitle) doc.text(subtitle, textX, 76);
 
   doc.setFontSize(8);
   doc.text(`Generated ${dateTime(new Date())}`, width - 40, 46, { align: "right" });
 
-  let cursor = subtitle ? 92 : 78;
+  // Meta lines start below the logo so they never run into it.
+  let cursor = Math.max(subtitle ? 92 : 78, logoWidth ? 92 : 0);
   for (const line of meta) {
     doc.text(line, 40, cursor);
     cursor += 12;
@@ -185,8 +197,21 @@ export async function exportPdf({
 }
 
 /** Convenience wrapper for a single-table screen. */
-export async function exportTable({ format, fileName, title, meta, columns, rows, signatory }) {
-  const { header, body } = toMatrix(columns, rows);
+export async function exportTable({
+  format, fileName, title, meta, columns, pdfColumns, excelColumns, rows, signatory,
+}) {
+  /*
+   * Each format can name its own columns. A PDF page is far narrower than a
+   * spreadsheet, so it usually wants a short summary set; a spreadsheet is
+   * where the office works the data, so it usually wants the whole record,
+   * including fields the directory has no room to show. Either override is
+   * optional — without one, the format gets the columns that are on screen.
+   */
+  const chosen =
+    (format === "pdf" ? pdfColumns : excelColumns)?.length
+      ? (format === "pdf" ? pdfColumns : excelColumns)
+      : columns;
+  const { header, body } = toMatrix(chosen, rows);
 
   if (format === "pdf") {
     return exportPdf({ fileName, title, meta, header, body, signatory });

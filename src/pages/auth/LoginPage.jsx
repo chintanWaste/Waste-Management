@@ -1,12 +1,13 @@
 import { Navigate } from "react-router-dom";
 import { APP } from "../../config/appConfig";
+import { homePath } from "../../components/layout/menuConfig";
 import { useAuth } from "../../context/AuthContext";
 import LoginBrandPanel from "./LoginBrandPanel";
 import LoginForm from "./LoginForm";
 
 export default function LoginPage() {
-  const { user } = useAuth();
-  if (user) return <Navigate to="/dashboard" replace />;
+  const { user, role } = useAuth();
+  if (user) return <Navigate to={homePath(role)} replace />;
 
   return (
     <div className="login">

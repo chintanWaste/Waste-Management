@@ -19,7 +19,11 @@ function NavGroupItem({ item, onNavigate }) {
         onClick={onNavigate}
         className={({ isActive }) => `navitem ${isActive ? "navitem--active" : ""}`}
       >
-        <Icon className="navitem__icon" size={17} strokeWidth={1.9} aria-hidden="true" />
+        {/* Administration pages are listed without icons when they stand on
+            their own as a Super Admin's whole menu. */}
+        {Icon && (
+          <Icon className="navitem__icon" size={17} strokeWidth={1.9} aria-hidden="true" />
+        )}
         {item.label}
       </NavLink>
     );
@@ -59,8 +63,8 @@ function NavGroupItem({ item, onNavigate }) {
 }
 
 export default function Sidebar({ open, onClose }) {
-  const { isSuperAdmin } = useAuth();
-  const groups = visibleMenu(isSuperAdmin);
+  const { role } = useAuth();
+  const groups = visibleMenu(role);
 
   return (
     <aside className={`sidebar ${open ? "sidebar--open" : ""}`}>

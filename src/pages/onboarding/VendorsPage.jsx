@@ -1,23 +1,28 @@
-import { ExternalLink, Pencil, Plug, Plus } from "lucide-react";
-import { useCallback, useState } from "react";
+import { ExternalLink, Pencil, Plug, Plus, X } from "lucide-react";
+import { useCallback, useMemo, useState } from "react";
 import Badge from "../../components/common/Badge";
 import Button from "../../components/common/Button";
 import Card from "../../components/common/Card";
 import ConfirmDialog from "../../components/common/ConfirmDialog";
 import DataTable from "../../components/common/DataTable";
+import { SearchBox, SelectInput } from "../../components/common/Field";
 import Modal from "../../components/common/Modal";
 import PageHeader from "../../components/common/PageHeader";
+import Switch from "../../components/common/Switch";
 import { isDeletedRow, rowActionsColumn } from "../../components/common/rowActions";
 import { Banner } from "../../components/common/States";
 import {
-  VENDORS, isDriveConfigured, isWriteConfigured, writeUrlProblem,
+  VENDORS, WRITE_NOT_CONFIGURED, isDriveConfigured, isWriteConfigured, writeUrlProblem,
 } from "../../config/driveSchema";
+import { SETTING } from "../../config/appConfig";
 import { useAuth } from "../../context/AuthContext";
+import { useSettings } from "../../context/SettingsContext";
 import { useToast } from "../../context/ToastContext";
 import { useSheetData } from "../../hooks/useSheetData";
+import { useUserNames } from "../../hooks/useUserNames";
 import { viewUrl } from "../../services/drive";
-import { deleteVendor } from "../../services/vendorService";
-import { date } from "../../utils/format";
+import { deleteVendor, setVendorStatus } from "../../services/vendorService";
+import { date, dateTime } from "../../utils/format";
 import VendorDetails from "./VendorDetails";
 import VendorForm from "./VendorForm";
 
@@ -25,6 +30,8 @@ import VendorForm from "./VendorForm";
 export default function VendorsPage() {
   const { user } = useAuth();
   const toast = useToast();
+  const { nameOf } = useUserNames(); // Created_By / Updated_By hold a User_Id
+  const { list } = useSettings();
 
   const connected = isDriveConfigured();
   const canSave = isWriteConfigured();
@@ -36,9 +43,15 @@ export default function VendorsPage() {
   const [viewing, setViewing] = useState(null); // the vendor row being viewed
   const [confirming, setConfirming] = useState(null); // the vendor awaiting a delete confirmation
   const [removing, setRemoving] = useState("");       // Vendor_Code currently deleting
+  const [switching, setSwitching] = useState("");     // Vendor_Code whose status is being written
+
+  // Directory filters (7.3): the name, and the one field a vendor is normally
+  // narrowed down by.
+  const [query, setQuery] = useState("");
+  const [typeFilter, setTypeFilter] = useState("");
 
   const {
-    rows, loading, error, reload, addRow, removeRow,
+    rows, loading, error, reload, addRow, removeRow, patchRow,
   } = useSheetData(VENDORS.tab, { enabled: connected });
 
   /**
@@ -101,6 +114,71 @@ export default function VendorsPage() {
     }
   }, [confirming, removeRow, toast, user]);
 
+  /**
+   * The type dropdown offers the types the directory actually holds, in the
+   * order of the Settings list so it reads the same way as the create form.
+   *
+   * Offering the whole Settings list instead would let a type be chosen that
+   * empties the table while the data is perfectly fine — a type nobody has
+   * been onboarded under yet is a configuration detail, not something to
+   * search for. Anything typed straight into the sheet is still filterable.
+   */
+  const typeOptions = useMemo(() => {
+    const present = new Set(
+      liveRows.map((r) => String(r.Vendor_Type || "").trim()).filter(Boolean)
+    );
+    const ordered = list(SETTING.vendorTypes).filter((option) => present.has(option));
+    const extras = [...present].filter((v) => !ordered.includes(v)).sort();
+    return [...ordered, ...extras];
+  }, [liveRows, list]);
+
+  /**
+   * The name search is a plain substring match, so half a name typed from
+   * memory still finds the vendor. Only the name is searched.
+   */
+  const visibleRows = useMemo(() => {
+    const name = query.trim().toLowerCase();
+    return liveRows.filter((r) => {
+      if (name && !String(r.Vendor_Name || "").toLowerCase().includes(name)) return false;
+      if (typeFilter && r.Vendor_Type !== typeFilter) return false;
+      return true;
+    });
+  }, [liveRows, query, typeFilter]);
+
+  const filtered = Boolean(query || typeFilter);
+
+  const clearFilters = () => {
+    setQuery("");
+    setTypeFilter("");
+  };
+
+  /**
+   * Active / Inactive straight from the directory.
+   *
+   * The row is patched before the write is confirmed and put back if the sheet
+   * refuses, so the switch answers the click at once without ever showing a
+   * state the sheet does not hold.
+   */
+  const toggleStatus = useCallback(
+    async (row, nextActive) => {
+      const previous = row.Status || "Active";
+      const next = nextActive ? "Active" : "Inactive";
+
+      setSwitching(row.Vendor_Code);
+      patchRow(VENDORS.idColumn, row.Vendor_Code, { Status: next });
+      try {
+        await setVendorStatus({ code: row.Vendor_Code, status: next, user });
+        toast.success(`${row.Vendor_Name} is now ${next.toLowerCase()}`);
+      } catch (err) {
+        patchRow(VENDORS.idColumn, row.Vendor_Code, { Status: previous });
+        toast.error("Could not change the status", err.message);
+      } finally {
+        setSwitching("");
+      }
+    },
+    [patchRow, toast, user]
+  );
+
   const columns = [
     { key: "Vendor_Code", header: "Code", render: (r) => <span className="table__code">{r.Vendor_Code}</span> },
     { key: "Vendor_Name", header: "Vendor Name" },
@@ -111,7 +189,23 @@ export default function VendorsPage() {
     { key: "MoU_Type", header: "MoU" },
     { key: "MoU_End_Date", header: "MoU Ends", render: (r) => date(r.MoU_End_Date) },
     { key: "Onboarding_Date", header: "Onboarded", render: (r) => date(r.Onboarding_Date) },
-    { key: "Status", header: "Status", render: (r) => <Badge>{r.Status || "Active"}</Badge> },
+    {
+      key: "Status",
+      header: "Status",
+      // A deleted row keeps its badge: there is nothing to switch it between.
+      render: (r) =>
+        isDeletedRow(r) ? (
+          <Badge>{r.Status}</Badge>
+        ) : (
+          <Switch
+            checked={String(r.Status || "Active").toLowerCase() === "active"}
+            busy={switching === r.Vendor_Code}
+            disabled={!canSave}
+            label={`${r.Vendor_Name} status`}
+            onChange={(next) => toggleStatus(r, next)}
+          />
+        ),
+    },
     {
       key: "Documents_File_Id",
       header: "Documents",
@@ -135,6 +229,67 @@ export default function VendorsPage() {
       onEdit: setEditing,
       onDelete: setConfirming,
     }),
+  ];
+
+  /**
+   * The PDF is a one-page summary: a portrait of who the vendor is, not the
+   * whole record. Every other column stays out of it so the table still reads
+   * on A4.
+   */
+  const pdfColumns = [
+    { key: "Vendor_Code", header: "Code" },
+    {
+      key: "Vendor_Type", header: "Type",
+      exportValue: (r) =>
+        r.Vendor_Type === "Others" && r.Vendor_Type_Other
+          ? `Others — ${r.Vendor_Type_Other}`
+          : r.Vendor_Type,
+    },
+    { key: "Vendor_Name", header: "Name" },
+    { key: "City_District", header: "City" },
+    { key: "Onboarding_Date", header: "Date of Onboarding", exportValue: (r) => date(r.Onboarding_Date) },
+    { key: "MoU_Type", header: "MoU Type" },
+    { key: "MoU_End_Date", header: "MoU End", exportValue: (r) => date(r.MoU_End_Date) },
+    { key: "Contact_Person", header: "Contact" },
+    { key: "Status", header: "Status", exportValue: (r) => r.Status || "Active" },
+  ];
+
+  /**
+   * Excel carries the whole record — the vendor details, contact, tax and
+   * agreement, and the bank details — not only the columns the directory has
+   * room to show. A spreadsheet is where the office works the data, so a
+   * vendor exported from here needs nothing looked up again by hand.
+   */
+  const excelColumns = [
+    { key: "Vendor_Code", header: "Vendor Code" },
+    { key: "Vendor_Name", header: "Vendor Name" },
+    { key: "Vendor_Type", header: "Vendor Type" },
+    { key: "Vendor_Type_Other", header: "Vendor Type (Other)" },
+    { key: "Status", header: "Status", exportValue: (r) => r.Status || "Active" },
+    { key: "Address", header: "Address" },
+    { key: "City_District", header: "City / District" },
+    { key: "State", header: "State" },
+    { key: "Pin_Code", header: "Pin Code" },
+    { key: "Contact_Person", header: "Contact Person" },
+    { key: "Phone", header: "Phone" },
+    { key: "Email", header: "Email" },
+    { key: "PAN_Number", header: "PAN Number" },
+    { key: "GST_Registered", header: "GST Registered" },
+    { key: "GST_Number", header: "GST Number" },
+    { key: "Onboarding_Date", header: "Date of Onboarding", exportValue: (r) => date(r.Onboarding_Date) },
+    { key: "MoU_Type", header: "MoU Type" },
+    { key: "MoU_End_Date", header: "MoU End Date", exportValue: (r) => date(r.MoU_End_Date) },
+    { key: "Bank_Account_Name", header: "Bank Account Name" },
+    { key: "Bank_Name", header: "Bank Name" },
+    { key: "Bank_Address", header: "Bank Address" },
+    { key: "Account_Number", header: "Account Number" },
+    { key: "Branch_Name", header: "Branch Name" },
+    { key: "IFSC_Code", header: "IFSC Code" },
+    { key: "Documents_File_Id", header: "Documents PDF", exportValue: (r) => viewUrl(r.Documents_File_Id) },
+    { key: "Created_By", header: "Created By", exportValue: (r) => nameOf(r.Created_By) },
+    { key: "Created_On", header: "Created On", exportValue: (r) => (r.Created_On ? dateTime(r.Created_On) : "") },
+    { key: "Updated_By", header: "Updated By", exportValue: (r) => nameOf(r.Updated_By) },
+    { key: "Updated_On", header: "Updated On", exportValue: (r) => (r.Updated_On ? dateTime(r.Updated_On) : "") },
   ];
 
   return (
@@ -241,23 +396,55 @@ export default function VendorsPage() {
       {connected && !canSave && (
         <div style={{ marginBottom: 16 }}>
           <Banner tone="warn" icon={Plug}>
-            Saving is not connected, so <strong>Create vendor</strong> cannot write to the
-            sheet yet. Deploy the Apps Script Web App and set <code>VITE_SHEET_API_URL</code>
-            {" "}in <code>.env</code> — see <code>apps-script/README.md</code>. Reading the
-            directory below works without it.
+            {WRITE_NOT_CONFIGURED} <strong>Create vendor</strong> stays disabled until
+            then; reading the directory below works without it.
           </Banner>
         </div>
       )}
 
+      <div className="filterbar">
+        <div className="field" style={{ minWidth: 240 }}>
+          <label className="field__label">Vendor Name</label>
+          <SearchBox
+            value={query}
+            onChange={setQuery}
+            placeholder="Search a vendor name…"
+          />
+        </div>
+        <SelectInput
+          label="Type"
+          value={typeFilter}
+          onChange={(e) => setTypeFilter(e.target.value)}
+          options={typeOptions}
+          placeholder="All types"
+          emptyHint="No vendors to filter yet"
+        />
+        {filtered && (
+          <div className="field" style={{ minWidth: 0 }}>
+            <Button variant="secondary" onClick={clearFilters}>
+              <X size={14} aria-hidden="true" />
+              Clear
+            </Button>
+          </div>
+        )}
+      </div>
+
       <Card title="Vendor Directory" flush>
         <DataTable
           columns={columns}
-          rows={liveRows}
+          /* Filtered here, so the export and the record count follow the
+             filters rather than the whole sheet. */
+          rows={visibleRows}
+          // The filter bar owns the search, so the table does not offer a
+          // second box that searches different things.
+          searchable={false}
           loading={loading}
           error={error}
           onRetry={reload}
           exportName="Vendors"
-          emptyText="No vendors onboarded yet"
+          exportPdfColumns={pdfColumns}
+          exportExcelColumns={excelColumns}
+          emptyText={filtered ? "No vendor matches these filters" : "No vendors onboarded yet"}
         />
       </Card>
     </>

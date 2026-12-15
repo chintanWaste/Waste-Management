@@ -12,7 +12,7 @@ import { useSettings } from "../../context/SettingsContext";
 import { useToast } from "../../context/ToastContext";
 import { active, useSheets } from "../../hooks/useSheets";
 import { assignVendor, currentLinks } from "../../services/linkageService";
-import { date, today } from "../../utils/format";
+import { date, parseDate, shiftDate, today } from "../../utils/format";
 import LinkageHistory from "./LinkageHistory";
 
 /** Section 11 — assign each BWG to the one vendor that collects its waste. */
@@ -54,6 +54,34 @@ export default function LinkagePage() {
     setSelected((list) =>
       list.includes(code) ? list.filter((c) => c !== code) : [...list, code]
     );
+
+  /**
+   * The earliest date the new linkage may start.
+   *
+   * A BWG that is already linked keeps its past: the running allocation is
+   * closed the day before the new one opens, so the new one has to begin at
+   * least a day after the old one did. A BWG that has never been linked has
+   * nothing behind it, so any date is allowed — including a backdated one, for
+   * a collection arrangement that began before it was entered here.
+   */
+  const earliestFrom = useMemo(() => {
+    const starts = selected
+      .map((code) => links[code]?.Linked_From_Date)
+      .filter(Boolean)
+      .map((d) => shiftDate(d, 1))
+      .filter(Boolean);
+    return starts.length ? starts.sort().at(-1) : "";
+  }, [selected, links]);
+
+  /** The selected BWGs whose current vendor this save would close off. */
+  const reassigning = useMemo(
+    () => selected.map((code) => links[code]).filter(Boolean),
+    [selected, links]
+  );
+
+  const dateTooEarly =
+    Boolean(earliestFrom && fromDate) &&
+    parseDate(fromDate) < parseDate(earliestFrom);
 
   const save = async () => {
     setSaving(true);
@@ -126,14 +154,52 @@ export default function LinkagePage() {
             />
             <div className="field">
               <label className="field__label">Linked from<span className="req">*</span></label>
-              <input type="date" className="input" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
+              <input
+                type="date"
+                className={`input ${dateTooEarly ? "input--error" : ""}`}
+                value={fromDate}
+                // Only a BWG that is already linked has a floor; an unlinked
+                // one may be dated freely, backdated included.
+                min={earliestFrom || undefined}
+                onChange={(e) => setFromDate(e.target.value)}
+              />
+              {dateTooEarly ? (
+                <div className="field__error">
+                  The current vendor has been linked since {date(shiftDate(earliestFrom, -1))}.
+                  The new one cannot start before {date(earliestFrom)}.
+                </div>
+              ) : (
+                <div className="field__hint">
+                  {reassigning.length
+                    ? "The vendor linked now is closed off the day before this date."
+                    : "Any date — this BWG has never been linked, so nothing is being replaced."}
+                </div>
+              )}
             </div>
           </div>
+
+          {reassigning.length > 0 && fromDate && !dateTooEarly && (
+            <Banner tone="warn">
+              <b>
+                {reassigning.length === 1
+                  ? `${reassigning[0].BWG_Code} changes vendor.`
+                  : `${reassigning.length} of these BWGs change vendor.`}
+              </b>{" "}
+              {reassigning.length === 1
+                ? `${reassigning[0].Vendor_Code} — ${vendorName[reassigning[0].Vendor_Code] || "Unknown"} ` +
+                  `collected from ${date(reassigning[0].Linked_From_Date)} and is closed on ` +
+                  `${date(shiftDate(fromDate, -1))}. ${vendorCode || "The new vendor"} runs from ` +
+                  `${date(fromDate)} onwards.`
+                : `Each one's current vendor is closed on ${date(shiftDate(fromDate, -1))}, and the ` +
+                  `new vendor runs from ${date(fromDate)} onwards.`}{" "}
+              Both periods stay on record — see History.
+            </Banner>
+          )}
           <div className="formactions">
             <Button variant="secondary" onClick={() => setSelected([])} disabled={saving}>
               Clear selection
             </Button>
-            <Button onClick={save} disabled={!vendorCode || !fromDate || saving}>
+            <Button onClick={save} disabled={!vendorCode || !fromDate || dateTooEarly || saving}>
               <Link2 size={15} aria-hidden="true" />
               {saving ? "Saving…" : "Save linkage"}
             </Button>
@@ -211,7 +277,7 @@ export default function LinkagePage() {
 
       {historyFor && (
         <>
-          <div className="scrim scrim--show" onClick={() => setHistoryFor(null)} />
+          <div className="scrim scrim--show scrim--drawer" onClick={() => setHistoryFor(null)} />
           <LinkageHistory
             bwg={historyFor}
             rows={data.linkage}

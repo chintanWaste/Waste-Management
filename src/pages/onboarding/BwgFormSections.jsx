@@ -187,6 +187,23 @@ export function BwgComplianceSection({ form }) {
         options={list(SETTING.agreementTypes)}
         {...field("Agreement_Type")}
       />
+
+      <SelectInput
+        label="MoU Type"
+        required
+        options={list(SETTING.mouTypes)}
+        {...field("MoU_Type")}
+      />
+
+      {values.MoU_Type === "Fixed-term" && (
+        <TextInput
+          label="MoU End Date"
+          required
+          type="date"
+          hint="An alert is raised 30 days before this date"
+          {...field("MoU_End_Date")}
+        />
+      )}
     </Section>
   );
 }

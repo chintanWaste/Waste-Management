@@ -28,7 +28,8 @@
   box-shadow: 0 0 0 3px rgba(47, 160, 111, 0.16);
 }
 .input:disabled, .select:disabled { background: var(--c-surface-2); color: var(--c-muted); cursor: not-allowed; }
-.textarea { min-height: 84px; resize: vertical; }
+/* Fixed size: a dragged corner leaves the form grid misaligned. */
+.textarea { min-height: 84px; resize: none; }
 
 .input--error, .select--error { border-color: var(--c-danger); }
 .input--error:focus { box-shadow: 0 0 0 3px rgba(194, 59, 59, 0.15); }

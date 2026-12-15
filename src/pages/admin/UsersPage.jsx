@@ -3,12 +3,13 @@ import { KeyRound, Pencil, Plus, Power, ShieldCheck } from "lucide-react";
 import Badge from "../../components/common/Badge";
 import Button from "../../components/common/Button";
 import Card from "../../components/common/Card";
+import ConfirmDialog from "../../components/common/ConfirmDialog";
 import DataTable from "../../components/common/DataTable";
 import { SelectInput, TextInput } from "../../components/common/Field";
 import Modal from "../../components/common/Modal";
 import PageHeader from "../../components/common/PageHeader";
 import { Banner } from "../../components/common/States";
-import { ROLES, SETTING, SOURCE_TYPE_LABEL } from "../../config/appConfig";
+import { ROLES, SETTING, SOURCE_TYPE_LABEL, roleReaches } from "../../config/appConfig";
 import { USERS } from "../../config/driveSchema";
 import { useAuth } from "../../context/AuthContext";
 import { useSettings } from "../../context/SettingsContext";
@@ -16,10 +17,17 @@ import { useToast } from "../../context/ToastContext";
 import { useForm } from "../../hooks/useForm";
 import { useSheetData } from "../../hooks/useSheetData";
 import {
-  createUser, resetUserPassword, setUserStatus, updateUser,
+  createUser, generatePassword, resetUserPassword, setUserStatus, updateUser,
 } from "../../services/adminService";
 import * as r from "../../utils/fieldRules";
 import { dateTime } from "../../utils/format";
+
+/** Each role a shade of its own, so the three are told apart at a glance. */
+const ROLE_TONE = {
+  [ROLES.SUPER_ADMIN]: "info",
+  [ROLES.ADMIN]: "ok",
+  [ROLES.SUPERVISOR]: "muted",
+};
 
 const EMPTY = {
   Full_Name: "", Username: "", Role: "", Phone: "", Email: "",
@@ -57,8 +65,11 @@ function CheckGroup({ label, options, value, onChange, hint, required }) {
 /**
  * Change a user's details and what they may work on.
  *
- * Username is not editable: it identifies the account in the audit log. The
- * password is only ever replaced by a reset, never shown or edited here.
+ * Username is not editable: it identifies the account in the audit log.
+ *
+ * The password can be set here as well as by a reset, for the common case of
+ * a user who has forgotten theirs and is standing at the desk. Left blank it
+ * is not touched at all.
  */
 function EditUserForm({ row, sourceOptions, areaOptions, onSaved, onCancel }) {
   const { user } = useAuth();
@@ -75,9 +86,18 @@ function EditUserForm({ row, sourceOptions, areaOptions, onSaved, onCancel }) {
       Email: row?.Email || "",
       Assigned_Source_Types: split(row?.Assigned_Source_Types),
       Assigned_Areas: split(row?.Assigned_Areas),
+      Password: "",
     },
     rules: {
-      Full_Name: r.personName("Full Name"),
+      Full_Name: r.displayName("Full Name"),
+      // Optional: an empty box leaves the current password in place.
+      Password: (value) => {
+        const text = String(value ?? "").trim();
+        if (!text) return "";
+        if (text.length < 8) return "A password must be at least 8 characters";
+        if (/\s/.test(text)) return "A password cannot contain spaces";
+        return "";
+      },
       Role: r.choice("Role", Object.values(ROLES)),
       Phone: r.phone("Phone Number", { required: false }),
       Email: r.email("Email Address", { required: false }),
@@ -88,9 +108,15 @@ function EditUserForm({ row, sourceOptions, areaOptions, onSaved, onCancel }) {
       Assigned_Areas: () => "",
     },
     onSubmit: async (values) => {
-      await updateUser({ userId: row.User_Id, values, user });
-      toast.success(`${values.Full_Name} updated`, "Their access takes effect at their next sign-in.");
-      onSaved?.();
+      const { password } = await updateUser({ userId: row.User_Id, values, user });
+      toast.success(
+        `${values.Full_Name} updated`,
+        password
+          ? "Their new password is shown so you can pass it on."
+          : "Their access takes effect at their next sign-in."
+      );
+      // The password is handed back so it can be shown once, as a reset does.
+      onSaved?.(password ? { username: row.Username, password } : null);
     },
   });
 
@@ -110,6 +136,30 @@ function EditUserForm({ row, sourceOptions, areaOptions, onSaved, onCancel }) {
         <SelectInput label="Role" required options={Object.values(ROLES)} {...field("Role")} />
         <TextInput label="Phone" hint="Optional" {...field("Phone")} />
         <TextInput label="Email" type="email" hint="Optional" {...field("Email")} />
+      </div>
+
+      <div className="formsection">
+        <div className="formsection__title">Password</div>
+        <div className="formgrid">
+          <TextInput
+            label="New password"
+            type="text"
+            placeholder="Leave blank to keep the current one"
+            hint="At least 8 characters. The user has to change it at their next sign-in."
+            {...field("Password")}
+          />
+          <div className="field">
+            <label className="field__label">&nbsp;</label>
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setValue("Password", generatePassword())}
+            >
+              <KeyRound size={14} aria-hidden="true" />
+              Generate a password
+            </Button>
+          </div>
+        </div>
       </div>
 
       {isSupervisor && (
@@ -156,6 +206,8 @@ export default function UsersPage() {
   const [open, setOpen] = useState(false);
   const [credentials, setCredentials] = useState(null);
   const [editing, setEditing] = useState(null);
+  const [resetting, setResetting] = useState(null);   // the user awaiting a reset
+  const [resettingBusy, setResettingBusy] = useState(false);
 
   const sourceOptions = list(SETTING.sourceTypes).map((key) => ({
     value: key, label: SOURCE_TYPE_LABEL[key] || key,
@@ -164,7 +216,7 @@ export default function UsersPage() {
   const form = useForm({
     initialValues: EMPTY,
     rules: {
-      Full_Name: r.personName("Full Name"),
+      Full_Name: r.displayName("Full Name"),
       Username: (value) => {
         const text = String(value ?? "").trim();
         if (!text) return "Username is required";
@@ -207,14 +259,25 @@ export default function UsersPage() {
     }
   };
 
-  const resetPassword = async (row) => {
-    if (!window.confirm(`Reset the password for ${row.Full_Name}?`)) return;
+  /**
+   * Resetting is confirmed in the app's own dialog rather than the browser's.
+   * A native confirm() cannot say what the reset will do, is styled by the
+   * browser, and blocks the whole page while it is up.
+   */
+  const resetPassword = async () => {
+    const row = resetting;
+    if (!row) return;
+
+    setResettingBusy(true);
     try {
       const password = await resetUserPassword({ userId: row.User_Id });
+      setResetting(null);
       setCredentials({ id: row.User_Id, username: row.Username, password, reset: true });
       reload();
     } catch (err) {
       toast.error("Could not reset the password", err.message);
+    } finally {
+      setResettingBusy(false);
     }
   };
 
@@ -241,14 +304,15 @@ export default function UsersPage() {
             { key: "Username", header: "Username" },
             {
               key: "Role", header: "Role",
-              render: (u) => (
-                <Badge tone={u.Role === ROLES.SUPER_ADMIN ? "info" : "muted"}>{u.Role}</Badge>
-              ),
+              render: (u) => <Badge tone={ROLE_TONE[u.Role] || "muted"}>{u.Role}</Badge>,
             },
             {
+              // Only a Supervisor is limited to particular sources; the two
+              // admin roles work across all of them, so listing columns from
+              // their row would misread a leftover assignment as a limit.
               key: "Assigned_Source_Types", header: "Assigned Sources",
               render: (u) =>
-                u.Role === ROLES.SUPER_ADMIN
+                roleReaches(u.Role, ROLES.ADMIN)
                   ? <span className="u-muted">All</span>
                   : (u.Assigned_Source_Types || "—").split("|").join(", "),
             },
@@ -273,7 +337,7 @@ export default function UsersPage() {
                     <Power size={13} aria-hidden="true" />
                     {String(u.Status).toLowerCase() === "active" ? "Deactivate" : "Activate"}
                   </button>
-                  <button className="btn btn--ghost btn--sm" onClick={() => resetPassword(u)}>
+                  <button className="btn btn--ghost btn--sm" onClick={() => setResetting(u)}>
                     <KeyRound size={13} aria-hidden="true" />
                     Reset
                   </button>
@@ -353,10 +417,34 @@ export default function UsersPage() {
           row={editing}
           sourceOptions={sourceOptions}
           areaOptions={list(SETTING.areas)}
-          onSaved={() => { setEditing(null); reload(); }}
+          onSaved={(issued) => {
+            setEditing(null);
+            reload();
+            // Shown once, in the same panel a reset uses.
+            if (issued) setCredentials({ ...issued, reset: true });
+          }}
           onCancel={() => setEditing(null)}
         />
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(resetting)}
+        title="Reset this password?"
+        subtitle={resetting ? `${resetting.Full_Name} — ${resetting.Username}` : ""}
+        message={
+          resetting
+            ? `A new password is generated for ${resetting.Full_Name}. Their current ` +
+              "password stops working immediately."
+            : ""
+        }
+        note="The new password is shown once, straight after this, so you can pass it on. They must change it at their next sign-in."
+        confirmLabel="Reset password"
+        tone="danger"
+        busy={resettingBusy}
+        busyText="Resetting…"
+        onConfirm={resetPassword}
+        onCancel={() => setResetting(null)}
+      />
 
       <Modal
         open={Boolean(credentials)}

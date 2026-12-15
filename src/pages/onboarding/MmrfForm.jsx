@@ -16,6 +16,7 @@ export const EMPTY_MMRF = {
   MMRF_Name: "", Location: "", Area: "", Operation_Type: "", Complete_Address: "",
   In_Charge_Name: "", Contact_Number: "", Email: "",
   Capacity_Kg_Per_Day: "", Number_Of_Workers: "", Supervised_By: "",
+  Aadhaar_Number: "", PAN_Number: "", Remarks: "",
 };
 
 /** Fill the form from an MMRF row, for editing. */
@@ -60,7 +61,12 @@ export default function MmrfForm({ mmrf, rows = [], onSaved, onCancel, onBusyCha
       Email: r.email("Email Address", { required: false }),
       Capacity_Kg_Per_Day: r.capacity("Capacity"),
       Number_Of_Workers: r.wholeNumber("Number of Workers", { min: 1, max: 5000 }),
-      Supervised_By: r.personName("Supervised By"),
+      Supervised_By: r.personName("Supervised By(Chintan Supervisor Name)"),
+      // The in-charge's own identity documents: Aadhaar is asked for, the PAN
+      // is taken when they have one.
+      Aadhaar_Number: r.aadhaar("Aadhaar Number"),
+      PAN_Number: r.pan("PAN Number", { required: false }),
+      Remarks: r.notes("Remarks", { required: false, max: 1000 }),
       // Already on file when editing: a new one replaces it, none keeps it.
       MoU: editing ? () => "" : r.requiredFile("The MoU PDF", documents),
     },
@@ -136,7 +142,24 @@ export default function MmrfForm({ mmrf, rows = [], onSaved, onCancel, onBusyCha
           <TextInput label="Email Address" type="email" hint="Optional" {...field("Email")} />
           <TextInput label="Capacity (kg/Day)" required inputMode="numeric" {...field("Capacity_Kg_Per_Day")} />
           <TextInput label="Number of Workers" required inputMode="numeric" {...field("Number_Of_Workers")} />
-          <TextInput label="Supervised By" required {...field("Supervised_By")} />
+          <TextInput label="Supervised By(Chintan Supervisor Name)" required {...field("Supervised_By")} />
+          <TextInput
+            label="Aadhaar Number"
+            required
+            inputMode="numeric"
+            maxLength={12}
+            placeholder="123456789012"
+            hint="The MMRF in-charge's Aadhaar"
+            {...field("Aadhaar_Number")}
+          />
+          <TextInput
+            label="PAN Number"
+            maxLength={10}
+            placeholder="AABCG1234K"
+            style={{ textTransform: "uppercase" }}
+            {...field("PAN_Number")}
+            onChange={(e) => form.setValue("PAN_Number", e.target.value.toUpperCase())}
+          />
         </div>
       </div>
 
@@ -149,7 +172,8 @@ export default function MmrfForm({ mmrf, rows = [], onSaved, onCancel, onBusyCha
           helpText={
             editing && existingMou
               ? "An MoU is already on file. Choose one only to replace it."
-              : "Upload the signed MoU with the MMRF in-charge as one PDF."
+              : "Upload the signed MoU with the MMRF in-charge as one PDF, " +
+                "including their Aadhaar card and PAN card if they have one."
           }
           value={documents}
           error={errorFor("MoU")}
@@ -157,6 +181,17 @@ export default function MmrfForm({ mmrf, rows = [], onSaved, onCancel, onBusyCha
           existingUrl={existingMou}
           existingLabel={`${editCode} MoU PDF`}
         />
+
+        <div className="formgrid" style={{ marginTop: 16 }}>
+          <div className="formgrid--full">
+            <TextArea
+              label="Remarks"
+              rows={3}
+              placeholder="Write the terms and conditions that apply to this MMRF"
+              {...field("Remarks")}
+            />
+          </div>
+        </div>
       </div>
 
       <div className="formactions">

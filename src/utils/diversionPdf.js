@@ -7,6 +7,7 @@
 
 import { APP } from "../config/appConfig";
 import { date as fmtDate, num } from "./format";
+import { drawLogo, loadLogo } from "./logo";
 
 export async function buildDiversionPdf({ certificate, bwg, vendorName, signatory, logoUrl }) {
   const { jsPDF } = await import("jspdf");
@@ -27,19 +28,17 @@ export async function buildDiversionPdf({ certificate, bwg, vendorName, signator
 
   // ---- letterhead ----
   const logo = await loadLogo(logoUrl);
-  if (logo) {
-    try { doc.addImage(logo, "JPEG", margin, margin - 6, 54, 54); } catch { /* ignore */ }
-  }
+  const logoWidth = drawLogo(doc, logo, { x: margin, y: margin - 6, maxWidth: 110, maxHeight: 50 });
 
   doc.setFont("helvetica", "bold");
   doc.setFontSize(13);
   doc.setTextColor(15, 61, 46);
-  doc.text(APP.org, logo ? margin + 68 : margin, margin + 14);
+  doc.text(APP.org, logoWidth ? margin + logoWidth + 14 : margin, margin + 14);
 
   doc.setFont("helvetica", "normal");
   doc.setFontSize(8.5);
   doc.setTextColor(118, 133, 127);
-  doc.text("Waste Operations Tracking System", logo ? margin + 68 : margin, margin + 28);
+  doc.text("Waste Operations Tracking System", logoWidth ? margin + logoWidth + 14 : margin, margin + 28);
 
   doc.setDrawColor(227, 232, 230);
   doc.line(margin, margin + 56, width - margin, margin + 56);
@@ -164,22 +163,4 @@ export async function buildDiversionPdf({ certificate, bwg, vendorName, signator
   }
 
   return doc;
-}
-
-/** The logo is optional — a missing or blocked image must not stop the PDF. */
-async function loadLogo(url) {
-  if (!url) return null;
-  try {
-    const response = await fetch(url, { mode: "cors" });
-    if (!response.ok) return null;
-    const blob = await response.blob();
-    return await new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result);
-      reader.onerror = () => resolve(null);
-      reader.readAsDataURL(blob);
-    });
-  } catch {
-    return null;
-  }
 }

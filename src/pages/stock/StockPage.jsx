@@ -28,7 +28,7 @@ const startOfMonth = () => {
 
 /** Section 13 — stock by source type, stream, material group and category. */
 export default function StockPage() {
-  const { canUseSource, isSuperAdmin, user } = useAuth();
+  const { canUseSource, isAdmin, user } = useAuth();
   const { list } = useSettings();
 
   const { data, loading, error, reload } = useSheets([
@@ -128,7 +128,7 @@ export default function StockPage() {
         }
       />
 
-      {!isSuperAdmin && (
+      {!isAdmin && (
         <div style={{ marginBottom: 16 }}>
           <Banner tone="info">
             Showing only your assigned sources: {user?.sources?.join(", ") || "none"}.

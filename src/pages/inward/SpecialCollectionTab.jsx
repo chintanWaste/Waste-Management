@@ -3,9 +3,13 @@ import { Layers, Pencil } from "lucide-react";
 import Badge from "../../components/common/Badge";
 import Button from "../../components/common/Button";
 import Card from "../../components/common/Card";
+import ConfirmDialog from "../../components/common/ConfirmDialog";
 import DataTable from "../../components/common/DataTable";
 import PhotoThumbs, { photoLinks } from "../../components/common/PhotoThumbs";
+import Modal from "../../components/common/Modal";
 import PhotoUpload from "../../components/common/PhotoUpload";
+import RecordDetails from "../../components/common/RecordDetails";
+import { rowActionsColumn } from "../../components/common/rowActions";
 import { SelectInput, TextInput } from "../../components/common/Field";
 import { Banner } from "../../components/common/States";
 import { SETTING } from "../../config/appConfig";
@@ -17,9 +21,10 @@ import { saveCategoryLines, saveSpecialInward } from "../../services/inwardServi
 import { date, kg } from "../../utils/format";
 import { usableDrivers, usableVehicles } from "../../utils/expiry";
 import * as v from "../../utils/validators";
-import { INWARD_SPECIAL } from "../../config/driveSchema";
+import { INWARD_SPECIAL, isWriteConfigured } from "../../config/driveSchema";
 import CategorySheet from "./CategorySheet";
 import InwardEditDialog from "./InwardEditDialog";
+import { useEntryDelete } from "./useEntryDelete";
 import { useCollectionDate } from "./useCollectionDate";
 
 const EMPTY = {
@@ -30,7 +35,7 @@ const EMPTY = {
 
 /** Section 12.7 — special collection requests and drives. Several per date. */
 export default function SpecialCollectionTab() {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const { list, number } = useSettings();
   const toast = useToast();
   const { data, loading, error, reload } = useSheets([
@@ -44,6 +49,15 @@ export default function SpecialCollectionTab() {
   const [saving, setSaving] = useState(false);
   const [categorising, setCategorising] = useState(null);
   const [editing, setEditing] = useState(null);
+  const [viewing, setViewing] = useState(null);
+
+  const entryLabel = (row) => `${row.Entry_Code} · ${row.Location}`;
+
+  const { confirming, setConfirming, removing, confirmDelete } = useEntryDelete({
+    tab: INWARD_SPECIAL,
+    labelFor: entryLabel,
+    onDone: reload,
+  });
 
   const set = (key) => (e) => setValues((val) => ({ ...val, [key]: e.target.value }));
   const byVendor = values.Collected_By === "Vendor";
@@ -236,7 +250,7 @@ export default function SpecialCollectionTab() {
               },
               { key: "Categorisation", header: "Categories", render: (r) => <Badge>{r.Categorisation}</Badge> },
               {
-                key: "actions", header: "Actions", sortable: false, align: "center",
+                key: "categorise", header: "", sortable: false, align: "center",
                 exportValue: () => "",
                 render: (r) => (
                   <div className="u-row" style={{ gap: 4, justifyContent: "center" }}>
@@ -257,22 +271,62 @@ export default function SpecialCollectionTab() {
                         Categories
                       </button>
                     )}
-                    <button
-                      type="button"
-                      className="btn btn--ghost btn--sm"
-                      onClick={() => setEditing(r)}
-                      title={`Edit ${r.Entry_Code}`}
-                    >
-                      <Pencil size={13} aria-hidden="true" />
-                      Edit
-                    </button>
                   </div>
                 ),
               },
+              rowActionsColumn({
+                idKey: "Entry_Code",
+                canWrite: isWriteConfigured(),
+                busyId: removing,
+                labelFor: (r) => r.Entry_Code,
+                onView: setViewing,
+                onEdit: setEditing,
+                // Deleting takes the entry and its category break-up out of
+                // stock and the certificates built on it, so it is the one
+                // action a supervisor cannot send for approval.
+                onDelete: isAdmin ? setConfirming : undefined,
+              }),
             ]}
           />
         </Card>
       </div>
+
+      <Modal
+        open={Boolean(viewing)}
+        title={viewing?.Entry_Code || ""}
+        subtitle={viewing ? `${viewing.Location} · ${date(viewing.Collection_Date)}` : ""}
+        onClose={() => setViewing(null)}
+      >
+        <RecordDetails tab={INWARD_SPECIAL.tab} row={viewing} hide={["Entry_Code"]} />
+        <div className="formactions">
+          <Button variant="secondary" onClick={() => setViewing(null)}>Close</Button>
+          {viewing && isWriteConfigured() && (
+            <Button onClick={() => { setEditing(viewing); setViewing(null); }}>
+              <Pencil size={14} aria-hidden="true" />
+              Edit
+            </Button>
+          )}
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(confirming)}
+        title="Delete this entry?"
+        subtitle={confirming ? entryLabel(confirming) : ""}
+        message={
+          confirming
+            ? `${kg(confirming.Total_Waste_Collected_Kg)} and its category break-up will be ` +
+              "removed from the sheet, and will no longer count towards stock, " +
+              "certificates or reports."
+            : ""
+        }
+        note="A full copy is archived to Deleted_Items before the rows are removed, so the entry can still be restored."
+        confirmLabel="Delete entry"
+        busy={Boolean(removing)}
+        busyText="Deleting and archiving…"
+        onConfirm={confirmDelete}
+        onCancel={() => setConfirming(null)}
+      />
 
       {editing && (
         <InwardEditDialog

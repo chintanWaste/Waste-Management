@@ -123,13 +123,27 @@
 .content { padding: 22px; flex: 1; }
 .content__head { margin-bottom: 18px; }
 
-/* ---------- Mobile ---------- */
+/* ----------  Scrim  ----------
+   Behind the mobile navigation, and behind the drawers on every width. It
+   dims and blurs the page so only what has opened over it is legible, in the
+   same weight as the modal backdrop. */
 .scrim {
   display: none;
   position: fixed; inset: 0;
-  background: rgba(10, 30, 23, 0.45);
+  background: rgba(10, 30, 23, 0.52);
+  backdrop-filter: blur(2px);
   z-index: 35;
 }
+/* Shown at any width. It used to be switched on inside the mobile media query
+   alone, which left the drawers on a desktop with no backdrop at all. */
+.scrim--show { display: block; animation: scrimFade 0.16s ease; }
+@keyframes scrimFade { from { opacity: 0; } to { opacity: 1; } }
+
+/* Over a drawer the scrim has to cover the sidebar and top bar too, or the
+   page stays half readable around the panel. */
+.scrim--drawer { z-index: 55; }
+
+/* ---------- Mobile ---------- */
 
 @media (max-width: 1024px) {
   .sidebar {
@@ -139,7 +153,6 @@
     box-shadow: var(--sh-3);
   }
   .sidebar--open { transform: translateX(0); }
-  .scrim--show { display: block; }
   .topbar__burger { display: block; }
   .content { padding: 16px; }
 }

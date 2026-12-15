@@ -1,7 +1,7 @@
 import {
   createContext, useCallback, useContext, useEffect, useMemo, useState,
 } from "react";
-import { ROLES } from "../config/appConfig";
+import { ROLES, roleReaches } from "../config/appConfig";
 import * as authService from "../services/authService";
 
 const AuthContext = createContext(null);
@@ -46,19 +46,34 @@ export function AuthProvider({ children }) {
   }, []);
 
   const value = useMemo(() => {
-    const isSuperAdmin = user?.role === ROLES.SUPER_ADMIN;
+    const role = user?.role || "";
+
+    /**
+     * Two questions, deliberately kept apart.
+     *
+     * `isAdmin` is "not a field supervisor": full data across every source and
+     * area, every operations screen, set-up and certificates. `isSuperAdmin`
+     * is narrower and gates the Administration section alone. Most screens
+     * want the first — using the second there would lock an Admin out of work
+     * they are meant to do.
+     */
+    const isAdmin = roleReaches(role, ROLES.ADMIN);
+    const isSuperAdmin = roleReaches(role, ROLES.SUPER_ADMIN);
+
     return {
       user,
       busy,
       signIn,
       signOut,
+      role,
+      isAdmin,
       isSuperAdmin,
       /** Section 3.2 — a Supervisor works only on assigned source types. */
       canUseSource: (sourceKey) =>
-        isSuperAdmin || Boolean(user?.sources?.includes(sourceKey)),
+        isAdmin || Boolean(user?.sources?.includes(sourceKey)),
       /** Blank assigned areas means all areas. */
       canUseArea: (area) =>
-        isSuperAdmin || !user?.areas?.length || user.areas.includes(area),
+        isAdmin || !user?.areas?.length || user.areas.includes(area),
     };
   }, [user, busy, signIn, signOut]);
 

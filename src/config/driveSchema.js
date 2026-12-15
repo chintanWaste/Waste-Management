@@ -186,7 +186,8 @@ export const TABS = {
       "Contact_Person", "Phone", "Email",
       "PAN_Number", "GST_Registered", "GST_Number",
       "Onboarding_Date", "MoU_Type", "MoU_End_Date",
-      "Bank_Account_Name", "Bank_Name", "Account_Number", "Branch_Name", "IFSC_Code",
+      "Bank_Account_Name", "Bank_Name", "Bank_Address", "Account_Number",
+      "Branch_Name", "IFSC_Code",
       "Documents_File_Id", "Status", ...AUDIT,
     ],
   },
@@ -198,7 +199,8 @@ export const TABS = {
       "Operation_Type", "Onboarding_Date", "Address", "Pin_Code", "Ward_Zone",
       "Contact_Person", "Phone", "Email", "Collection_Frequency",
       "GST_Registered", "GST_Number", "PAN_Number", "PAN_Not_Available",
-      "Agreement_Type", "Bank_Account_Name", "Bank_Name", "Account_Number",
+      "Agreement_Type", "MoU_Type", "MoU_End_Date",
+      "Bank_Account_Name", "Bank_Name", "Account_Number",
       "IFSC_Code", "Branch_Name", "Bank_Address",
       "Documents_File_Id", "Status", ...AUDIT,
     ],
@@ -210,7 +212,8 @@ export const TABS = {
       "MMRF_Code", "MMRF_Name", "Location", "Area", "Operation_Type",
       "Complete_Address", "In_Charge_Name", "Contact_Number", "Email",
       "Capacity_Kg_Per_Day", "Number_Of_Workers", "Supervised_By",
-      "MoU_File_Id", "Status", ...AUDIT,
+      "Aadhaar_Number", "PAN_Number",
+      "MoU_File_Id", "Remarks", "Status", ...AUDIT,
     ],
   },
 
@@ -228,6 +231,7 @@ export const TABS = {
     tab: "Drivers", idColumn: "Driver_Code",
     columns: [
       "Driver_Code", "Driver_Name", "Licence_Number", "Contact_Number",
+      "Emergency_Contact_Number", "Aadhaar_Number", "PAN_Number",
       "Licence_Validity_Date", "Licence_File_Id", "Status", ...AUDIT,
     ],
   },
@@ -422,7 +426,10 @@ export const isFileColumn = (col) => /_File_Ids?$/.test(col);
  */
 export const LIST_VALIDATION_TARGETS = {
   vendorTypes: [{ tab: "Vendors", column: "Vendor_Type" }],
-  mouTypes: [{ tab: "Vendors", column: "MoU_Type" }],
+  mouTypes: [
+    { tab: "Vendors", column: "MoU_Type" },
+    { tab: "BWGs", column: "MoU_Type" },
+  ],
   states: [{ tab: "Vendors", column: "State" }],
 
   bwgTypes: [{ tab: "BWGs", column: "BWG_Type" }],

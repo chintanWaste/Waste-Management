@@ -1,6 +1,7 @@
 import { ExternalLink } from "lucide-react";
 import Badge from "./Badge";
 import { TAB_BY_NAME, isFileColumn } from "../../config/driveSchema";
+import { useUserNames } from "../../hooks/useUserNames";
 import { toFileIds, viewUrl } from "../../services/drive";
 import { date, dateTime } from "../../utils/format";
 
@@ -15,6 +16,8 @@ const labelOf = (column) =>
 const AUDIT_COLUMNS = new Set([
   "Created_By", "Created_On", "Updated_By", "Updated_On", "Approval_Status",
 ]);
+
+const PERSON_COLUMNS = new Set(["Created_By", "Updated_By"]);
 
 const isDateColumn = (c) => /_Date$|^Date_|_Validity_Date$/.test(c);
 const isTimestamp = (c) => /_On$|^Timestamp$|_At$/.test(c);
@@ -65,6 +68,9 @@ function Value({ column, raw }) {
  * `hide` drops columns that are already obvious from the dialog's title.
  */
 export default function RecordDetails({ tab, row, hide = [] }) {
+  // Created_By and Updated_By hold a User_Id; "U1" tells the reader nothing.
+  const { nameOf } = useUserNames();
+
   if (!row) return null;
 
   const schema = TAB_BY_NAME[tab];
@@ -80,7 +86,10 @@ export default function RecordDetails({ tab, row, hide = [] }) {
         <div key={column}>
           <div className="u-small u-muted">{labelOf(column)}</div>
           <div style={{ marginTop: 2 }}>
-            <Value column={column} raw={row[column]} />
+            <Value
+              column={column}
+              raw={PERSON_COLUMNS.has(column) ? nameOf(row[column]) : row[column]}
+            />
           </div>
         </div>
       ))}

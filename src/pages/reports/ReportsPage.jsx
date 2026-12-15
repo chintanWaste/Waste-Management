@@ -25,14 +25,14 @@ const INITIAL = {
 
 /** Section 16 — reports, produced as PDF in the Annex D layout, or as Excel. */
 export default function ReportsPage() {
-  const { isSuperAdmin, canUseSource, user } = useAuth();
+  const { isAdmin, canUseSource, user } = useAuth();
   const { text } = useSettings();
   const { certificateGroups } = useCategories();
   const toast = useToast();
 
   const reports = useMemo(
-    () => visibleReports({ isSuperAdmin, canUseSource }),
-    [isSuperAdmin, canUseSource]
+    () => visibleReports({ isAdmin, canUseSource }),
+    [isAdmin, canUseSource]
   );
 
   const [reportKey, setReportKey] = useState(reports[0]?.key);
@@ -159,7 +159,7 @@ export default function ReportsPage() {
         }
       />
 
-      {!isSuperAdmin && (
+      {!isAdmin && (
         <div style={{ marginBottom: 16 }}>
           <Banner tone="info">
             Reports for your assigned sources only: {user?.sources?.join(", ") || "none"}.
@@ -186,7 +186,7 @@ export default function ReportsPage() {
         values={filters}
         onChange={setFilters}
         data={data}
-        allowedSources={isSuperAdmin ? null : user?.sources}
+        allowedSources={isAdmin ? null : user?.sources}
       />
 
       {loading ? (

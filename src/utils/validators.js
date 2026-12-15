@@ -8,6 +8,7 @@ export const PATTERNS = {
   landline: /^0\d{2,4}[- ]?\d{6,8}$/,
   pin: /^\d{6}$/,
   account: /^\d{9,18}$/,
+  aadhaar: /^[2-9]\d{11}$/,
   vehicle: /^[A-Z]{2}\d{1,2}[A-Z]{1,3}\d{4}$/,
   email: /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/,
 };
@@ -19,6 +20,12 @@ export const pan = (v) =>
   PATTERNS.pan.test(String(v).toUpperCase())
     ? ""
     : "Enter proper details – PAN format is AAAAA9999A";
+
+/** 12 digits, written with or without the usual spaces. The first cannot be 0 or 1. */
+export const aadhaar = (v) =>
+  PATTERNS.aadhaar.test(String(v).replace(/[\s-]/g, ""))
+    ? ""
+    : "Enter proper details – an Aadhaar number is 12 digits";
 
 /** GSTIN characters 3–12 must equal the PAN (section 4.4). */
 export const gstin = (v, panValue = "") => {

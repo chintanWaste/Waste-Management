@@ -10,7 +10,7 @@ import {
   BWG_CHARACTERISATION, ENTRY_CATEGORIES, INWARD_BWG, INWARD_MMRF,
   INWARD_RRR, INWARD_SPECIAL, isWriteConfigured, WRITE_NOT_CONFIGURED,
 } from "../config/driveSchema";
-import { appendRow, appendRows, deleteRow, readTab, uploadFile } from "./sheetsApi";
+import { appendRow, appendRows, deleteRow, readTab, updateRow, uploadFile } from "./sheetsApi";
 
 function requireWrite() {
   if (!isWriteConfigured()) {
@@ -218,6 +218,133 @@ export async function saveCharacterisation({ collectionDate, vendorCode, totalKg
   return id;
 }
 
+/* ------------------------------------------- 12.8  editing and deleting */
+
+/**
+ * Which Source_Type an inward tab's category lines are filed under.
+ *
+ * Entry_Categories is one tab for every source, told apart by Source_Type, so
+ * removing an entry's break-up needs the source its tab stands for. A tab
+ * missing from here records no categories at all (MMRF and BWG daily).
+ */
+export const SOURCE_TYPE_FOR_TAB = {
+  [INWARD_RRR.tab]: "RRR",
+  [INWARD_SPECIAL.tab]: "SPECIAL",
+  [BWG_CHARACTERISATION.tab]: "BWG",
+};
+
+/**
+ * The Apps Script removes the row outright; an older deployment only marked
+ * it Deleted and still answered ok, which looks like a delete until the next
+ * refresh brings the row back. Say what actually happened instead.
+ */
+function assertRemoved(result, id) {
+  if (result?.removed) return;
+  throw new Error(
+    `${id} was not removed from the sheet. The Apps Script Web App is running an ` +
+      "older version that only marks a record Deleted. In the Apps Script editor, " +
+      "paste in the current apps-script/Code.gs, then run Deploy > Manage " +
+      "deployments > edit (pencil) > Version: New version."
+  );
+}
+
+/** Drop every category line of one entry, so nothing is left pointing at it. */
+async function removeCategoryLines({ sourceType, entryRefId, user }) {
+  if (!sourceType) return 0;
+
+  const existing = await readTab(ENTRY_CATEGORIES.tab).catch(() => []);
+  const mine = existing.filter(
+    (row) =>
+      String(row.Entry_Ref_Id) === String(entryRefId) &&
+      String(row.Source_Type) === String(sourceType)
+  );
+
+  for (const row of mine) {
+    await deleteRow(ENTRY_CATEGORIES.tab, ENTRY_CATEGORIES.idColumn, row.Line_Id, {
+      label: `${entryRefId} ${row.Waste_Category}`,
+      user: user?.id || "",
+    });
+  }
+  return mine.length;
+}
+
+/**
+ * Delete one inward entry and whatever hangs off it (section 12.8).
+ *
+ * The category break-up goes first: a line whose entry is gone is invisible on
+ * every screen but still counts in stock, which is the one outcome worth
+ * ruling out. Each removal is archived to Deleted_Items by the Apps Script,
+ * so the entry can still be restored from Administration.
+ */
+export async function deleteInwardEntry({ tab, id, label, user }) {
+  requireWrite();
+
+  const lines = await removeCategoryLines({
+    sourceType: SOURCE_TYPE_FOR_TAB[tab.tab],
+    entryRefId: id,
+    user,
+  });
+
+  const result = await deleteRow(tab.tab, tab.idColumn, id, {
+    label: label || id,
+    user: user?.id || "",
+  });
+  assertRemoved(result, id);
+
+  return { id, categoryLines: lines };
+}
+
+/**
+ * Delete a whole batch — an MMRF or BWG daily entry is one row per centre or
+ * generator, submitted together, so it has to go the same way.
+ *
+ * Rows are removed one at a time because each is a sheet row in its own
+ * right. A failure part-way leaves the rest in place rather than being undone:
+ * the ones already gone are in Deleted_Items, and the entry is still listed,
+ * so the delete can simply be repeated.
+ */
+export async function deleteInwardBatch({ tab, rows, label, user }) {
+  requireWrite();
+
+  let removed = 0;
+  for (const row of rows) {
+    const id = row[tab.idColumn];
+    const result = await deleteRow(tab.tab, tab.idColumn, id, {
+      label: label ? `${label} · ${id}` : id,
+      user: user?.id || "",
+    });
+    assertRemoved(result, id);
+    removed += 1;
+  }
+
+  return { removed };
+}
+
+/**
+ * Rewrite the per-row amounts of a batch entry (section 12.8).
+ *
+ * Only the figures change: the date, area and which centres were collected
+ * from are what the entry is, and changing those would make it a different
+ * entry rather than a corrected one.
+ */
+export async function updateBatchAmounts({ tab, quantityField, updates, user }) {
+  requireWrite();
+
+  const now = new Date().toISOString();
+  let changed = 0;
+
+  for (const { id, kg } of updates) {
+    await updateRow(tab.tab, tab.idColumn, id, {
+      [quantityField]: String(kg),
+      Updated_By: user?.id || "",
+      Updated_On: now,
+    });
+    changed += 1;
+  }
+
+  return { changed };
+}
+
 /* --------------------------------------- 12.4  the categorisation lines */
 
 /**
@@ -287,7 +414,13 @@ export async function replaceCategoryLines({
   return { removed: mine.length, written };
 }
 
-async function uploadPhotos(photos = [], prefix) {
+/**
+ * Photos for an entry, uploaded to the Photos folder and named after it.
+ *
+ * Exported because an edit adds photos to an entry that already exists, under
+ * the same naming, rather than having its own upload path.
+ */
+export async function uploadPhotos(photos = [], prefix) {
   const ids = [];
   for (let i = 0; i < photos.length; i += 1) {
     const extension = photos[i].name.split(".").pop() || "jpg";

@@ -1,5 +1,8 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import AppLayout from "../components/layout/AppLayout";
+import { homePath } from "../components/layout/menuConfig";
+import { useAuth } from "../context/AuthContext";
+import { ROLES } from "../config/appConfig";
 import ApprovalsPage from "../pages/admin/ApprovalsPage";
 import AuditLogPage from "../pages/admin/AuditLogPage";
 import DeletedItemsPage from "../pages/admin/DeletedItemsPage";
@@ -22,19 +25,28 @@ import MmrfsPage from "../pages/onboarding/MmrfsPage";
 import VendorsPage from "../pages/onboarding/VendorsPage";
 import ProtectedRoute from "./ProtectedRoute";
 
-/** Built screens only a Super Admin may open (section 3.2). */
-const SUPER_ADMIN_PAGES = [
+/**
+ * Set-up and certificates: closed to Supervisors, open to Admin and above.
+ *
+ * These are the screens between the Dashboard and Reports that a Supervisor
+ * has no business in, but which an Admin runs day to day.
+ */
+const ADMIN_PAGES = [
   ["/onboarding/vendors", VendorsPage],
   ["/onboarding/bwgs", BwgsPage],
   ["/onboarding/mmrfs", MmrfsPage],
   ["/onboarding/rrr-on-wheels", FleetPage],
   ["/linkage", LinkagePage],
-  ["/admin/waste-categories", WasteCategoriesPage],
   ["/certificates", CertificatesPage],
+];
+
+/** The Administration section (section 17) — Super Admin alone. */
+const SUPER_ADMIN_PAGES = [
   ["/admin/users", UsersPage],
   ["/admin/supervisors", SupervisorsPage],
   ["/admin/approvals", ApprovalsPage],
   ["/admin/deleted-items", DeletedItemsPage],
+  ["/admin/waste-categories", WasteCategoriesPage],
   ["/admin/master-lists", MasterListsPage],
   ["/admin/settings", SettingsPage],
   ["/admin/audit-log", AuditLogPage],
@@ -48,6 +60,12 @@ const SHARED_PAGES = [
   ["/reports", ReportsPage],
 ];
 
+/** The first screen of this role’s own menu. */
+function Home() {
+  const { role } = useAuth();
+  return <Navigate to={homePath(role)} replace />;
+}
+
 export default function AppRoutes() {
   return (
     <Routes>
@@ -60,15 +78,27 @@ export default function AppRoutes() {
           </ProtectedRoute>
         }
       >
-        <Route index element={<Navigate to="/dashboard" replace />} />
+        <Route index element={<Home />} />
         <Route path="/dashboard" element={<DashboardPage />} />
+
+        {ADMIN_PAGES.map(([path, Page]) => (
+          <Route
+            key={path}
+            path={path}
+            element={
+              <ProtectedRoute minRole={ROLES.ADMIN}>
+                <Page />
+              </ProtectedRoute>
+            }
+          />
+        ))}
 
         {SUPER_ADMIN_PAGES.map(([path, Page]) => (
           <Route
             key={path}
             path={path}
             element={
-              <ProtectedRoute superAdminOnly>
+              <ProtectedRoute minRole={ROLES.SUPER_ADMIN}>
                 <Page />
               </ProtectedRoute>
             }
@@ -80,7 +110,7 @@ export default function AppRoutes() {
         ))}
       </Route>
 
-      <Route path="*" element={<Navigate to="/dashboard" replace />} />
+      <Route path="*" element={<Home />} />
     </Routes>
   );
 }

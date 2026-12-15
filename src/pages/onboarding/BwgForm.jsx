@@ -61,6 +61,7 @@ export default function BwgForm({ bwg, onCreated, onCancel, onBusyChange }) {
       operationTypes: list(SETTING.operationTypes),
       collectionFrequencies: list(SETTING.collectionFrequencies),
       agreementTypes: list(SETTING.agreementTypes),
+      mouTypes: list(SETTING.mouTypes),
     }),
     [list]
   );

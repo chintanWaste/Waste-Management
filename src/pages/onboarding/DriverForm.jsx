@@ -13,7 +13,8 @@ import { createDriver, nextCode, updateDriver } from "../../services/onboardingS
 import * as r from "../../utils/fieldRules";
 
 const EMPTY = {
-  Driver_Name: "", Licence_Number: "", Contact_Number: "", Licence_Validity_Date: "",
+  Driver_Name: "", Licence_Number: "", Contact_Number: "", Emergency_Contact_Number: "",
+  Aadhaar_Number: "", PAN_Number: "", Licence_Validity_Date: "",
 };
 
 /** Fill the form from a driver row, for editing. */
@@ -49,6 +50,10 @@ export default function DriverForm({ driver, existing, onCreated, onCancel, onBu
       Driver_Name: r.personName("Driver Name"),
       Licence_Number: r.licenceNumber(),
       Contact_Number: r.phone("Contact Number"),
+      Emergency_Contact_Number: r.phone("Emergency Contact Number"),
+      Aadhaar_Number: r.aadhaar(),
+      // The one optional field — still checked if something is typed.
+      PAN_Number: r.pan("PAN Number", { required: false }),
       Licence_Validity_Date: r.futureDate("Driving Licence Validity Date"),
       // Already on file when editing: a new one replaces it, none keeps it.
       Licence: editing ? () => "" : r.requiredFile("The driving licence copy", documents),
@@ -105,6 +110,26 @@ export default function DriverForm({ driver, existing, onCreated, onCancel, onBu
               onChange={(e) => setValue("Licence_Number", e.target.value.toUpperCase())}
             />
             <TextInput label="Contact Number" required inputMode="tel" {...field("Contact_Number")} />
+            <TextInput
+              label="Emergency Contact Number" required inputMode="tel"
+              hint="Someone to call about this driver, not the driver's own number"
+              {...field("Emergency_Contact_Number")}
+            />
+            <TextInput
+              label="Aadhaar Number" required
+              inputMode="numeric"
+              maxLength={14}
+              placeholder="2345 6789 0123"
+              {...field("Aadhaar_Number")}
+            />
+            <TextInput
+              label="PAN Number"
+              maxLength={10}
+              placeholder="Optional — AAACH5678M"
+              style={{ textTransform: "uppercase" }}
+              {...field("PAN_Number")}
+              onChange={(e) => setValue("PAN_Number", e.target.value.toUpperCase())}
+            />
             <TextInput
               label="Driving Licence Validity Date" required type="date"
               hint="A driver whose licence has expired on the collection date cannot be selected"

@@ -3,13 +3,17 @@ import { Layers, Pencil } from "lucide-react";
 import Badge from "../../components/common/Badge";
 import Button from "../../components/common/Button";
 import Card from "../../components/common/Card";
+import ConfirmDialog from "../../components/common/ConfirmDialog";
 import DataTable from "../../components/common/DataTable";
 import PhotoThumbs, { photoLinks } from "../../components/common/PhotoThumbs";
+import Modal from "../../components/common/Modal";
 import PhotoUpload from "../../components/common/PhotoUpload";
+import RecordDetails from "../../components/common/RecordDetails";
+import { rowActionsColumn } from "../../components/common/rowActions";
 import { SelectInput, TextInput } from "../../components/common/Field";
 import { Banner } from "../../components/common/States";
 import { SETTING } from "../../config/appConfig";
-import { INWARD_RRR } from "../../config/driveSchema";
+import { INWARD_RRR, isWriteConfigured } from "../../config/driveSchema";
 import { useAuth } from "../../context/AuthContext";
 import { useSettings } from "../../context/SettingsContext";
 import { useToast } from "../../context/ToastContext";
@@ -20,13 +24,14 @@ import { usableDrivers, usableVehicles } from "../../utils/expiry";
 import * as v from "../../utils/validators";
 import CategorySheet from "./CategorySheet";
 import InwardEditDialog from "./InwardEditDialog";
+import { useEntryDelete } from "./useEntryDelete";
 import { useCollectionDate } from "./useCollectionDate";
 
 const EMPTY = { Vehicle_Code: "", Driver_Code: "", Area: "", Total_Waste_Collected_Kg: "" };
 
 /** Section 12.3 — RRR on Wheels inward. One entry per vehicle per date. */
 export default function RrrInwardTab() {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const { list, number } = useSettings();
   const toast = useToast();
   const { data, loading, error, reload } = useSheets([
@@ -40,6 +45,16 @@ export default function RrrInwardTab() {
   const [saving, setSaving] = useState(false);
   const [categorising, setCategorising] = useState(null);
   const [editing, setEditing] = useState(null);
+  const [viewing, setViewing] = useState(null);
+
+  const entryLabel = (row) =>
+    `${row.Entry_Id} — ${row.Vehicle_Code} on ${date(row.Collection_Date)}`;
+
+  const { confirming, setConfirming, removing, confirmDelete } = useEntryDelete({
+    tab: INWARD_RRR,
+    labelFor: entryLabel,
+    onDone: reload,
+  });
 
   const set = (key) => (e) => setValues((val) => ({ ...val, [key]: e.target.value }));
 
@@ -206,7 +221,7 @@ export default function RrrInwardTab() {
               },
               { key: "Categorisation", header: "Categories", render: (r) => <Badge>{r.Categorisation}</Badge> },
               {
-                key: "actions", header: "Actions", sortable: false, align: "center",
+                key: "categorise", header: "", sortable: false, align: "center",
                 exportValue: () => "",
                 render: (r) => (
                   <div className="u-row" style={{ gap: 4, justifyContent: "center" }}>
@@ -227,22 +242,62 @@ export default function RrrInwardTab() {
                         Categories
                       </button>
                     )}
-                    <button
-                      type="button"
-                      className="btn btn--ghost btn--sm"
-                      onClick={() => setEditing(r)}
-                      title={`Edit ${r.Entry_Id}`}
-                    >
-                      <Pencil size={13} aria-hidden="true" />
-                      Edit
-                    </button>
                   </div>
                 ),
               },
+              rowActionsColumn({
+                idKey: "Entry_Id",
+                canWrite: isWriteConfigured(),
+                busyId: removing,
+                labelFor: (r) => r.Entry_Id,
+                onView: setViewing,
+                onEdit: setEditing,
+                // Deleting takes the entry and its category break-up out of
+                // stock and the certificates built on it, so it is the one
+                // action a supervisor cannot send for approval.
+                onDelete: isAdmin ? setConfirming : undefined,
+              }),
             ]}
           />
         </Card>
       </div>
+
+      <Modal
+        open={Boolean(viewing)}
+        title={viewing?.Entry_Id || ""}
+        subtitle={viewing ? `${viewing.Vehicle_Code} on ${date(viewing.Collection_Date)}` : ""}
+        onClose={() => setViewing(null)}
+      >
+        <RecordDetails tab={INWARD_RRR.tab} row={viewing} hide={["Entry_Id"]} />
+        <div className="formactions">
+          <Button variant="secondary" onClick={() => setViewing(null)}>Close</Button>
+          {viewing && isWriteConfigured() && (
+            <Button onClick={() => { setEditing(viewing); setViewing(null); }}>
+              <Pencil size={14} aria-hidden="true" />
+              Edit
+            </Button>
+          )}
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={Boolean(confirming)}
+        title="Delete this entry?"
+        subtitle={confirming ? entryLabel(confirming) : ""}
+        message={
+          confirming
+            ? `${kg(confirming.Total_Waste_Collected_Kg)} and its category break-up will be ` +
+              "removed from the sheet, and will no longer count towards stock, " +
+              "certificates or reports."
+            : ""
+        }
+        note="A full copy is archived to Deleted_Items before the rows are removed, so the entry can still be restored."
+        confirmLabel="Delete entry"
+        busy={Boolean(removing)}
+        busyText="Deleting and archiving…"
+        onConfirm={confirmDelete}
+        onCancel={() => setConfirming(null)}
+      />
 
       {editing && (
         <InwardEditDialog
@@ -253,6 +308,56 @@ export default function RrrInwardTab() {
           quantityField="Total_Waste_Collected_Kg"
           label={`${editing.Vehicle_Code} on ${date(editing.Collection_Date)}`}
           categorised
+          /*
+           * Everything the entry was recorded with can be corrected, not the
+           * total alone: a trip entered against the wrong vehicle, driver,
+           * area or date is a far more common mistake than a mistyped weight.
+           */
+          fields={[
+            {
+              key: "Collection_Date", label: "Collection date", type: "date",
+              required: true, min, max,
+              hint: "Collection dates can never be in the future",
+            },
+            {
+              key: "Vehicle_Code", label: "Vehicle", type: "select", required: true,
+              options: data.vehicles.map((v2) => ({
+                value: v2.Vehicle_Code,
+                label: `${v2.Vehicle_Code} — ${v2.Registration_Number || ""}`.trim(),
+              })),
+              // Unlike the create form, the list is not cut to vehicles whose
+              // documents are valid: an entry already recorded against a
+              // vehicle has to stay correctable after its papers lapse.
+              hint: "Every vehicle, including any whose documents have since expired",
+            },
+            {
+              key: "Driver_Code", label: "Driver", type: "select", required: true,
+              options: data.drivers.map((d) => ({
+                value: d.Driver_Code,
+                label: `${d.Driver_Code} — ${d.Driver_Name || ""}`.trim(),
+              })),
+            },
+            {
+              key: "Area", label: "Area", type: "select", required: true,
+              options: list(SETTING.areas),
+            },
+          ]}
+          photoField="Photo_File_Ids"
+          photosRequired
+          // One entry per vehicle per date, the same rule the create form
+          // enforces — an edit must not be able to slip past it.
+          validate={(next) =>
+            data.inwardRrr.some(
+              (r) =>
+                r.Entry_Id !== editing.Entry_Id &&
+                String(r.Status || "").toLowerCase() !== "deleted" &&
+                r.Collection_Date === next.Collection_Date &&
+                r.Vehicle_Code === next.Vehicle_Code
+            )
+              ? `${next.Vehicle_Code} already has an entry on ${date(next.Collection_Date)}. ` +
+                "Edit that one instead."
+              : ""
+          }
           onSaved={() => { setEditing(null); reload(); }}
           onClose={() => setEditing(null)}
         />

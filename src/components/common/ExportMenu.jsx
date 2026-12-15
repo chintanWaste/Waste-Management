@@ -11,7 +11,9 @@ import { useToast } from "../../context/ToastContext";
  * Disabled whenever there is nothing to export, so the button never produces an
  * empty file. The signatory printed on the PDF comes from the Settings tab.
  */
-export default function ExportMenu({ fileName, title, meta = [], columns, rows, size = "sm" }) {
+export default function ExportMenu({
+  fileName, title, meta = [], columns, pdfColumns, excelColumns, rows, size = "sm",
+}) {
   const { text } = useSettings();
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -33,7 +35,7 @@ export default function ExportMenu({ fileName, title, meta = [], columns, rows, 
     setBusy(format);
     try {
       await exportTable({
-        format, fileName, title: title || fileName, meta, columns, rows,
+        format, fileName, title: title || fileName, meta, columns, pdfColumns, excelColumns, rows,
         signatory: {
           name: text(SETTING.authorisedSignatoryName),
           designation: text(SETTING.authorisedSignatoryDesignation),

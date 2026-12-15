@@ -29,6 +29,26 @@ export const personName = (label, { required = true, max = 100 } = {}) => (value
 };
 
 /**
+ * A name used as a label for an account, rather than a person's legal name.
+ *
+ * Users are often entered as "Supervisor1" or "Shift 2 Lead", which the
+ * personName rule rejects for containing a digit. Refusing those would be
+ * refusing the names the office actually uses, so digits are allowed here —
+ * the value still has to read as a name, not as a number or a symbol.
+ */
+export const displayName = (label, { required = true, max = 100 } = {}) => (value) => {
+  const text = trim(value);
+  if (!text) return required ? `${label} is required` : "";
+  if (text.length < 2) return `${label} is too short`;
+  if (text.length > max) return `${label} must be ${max} characters or fewer`;
+  if (!/^[A-Za-z][A-Za-z0-9\s.'-]*$/.test(text)) {
+    return `${label} must start with a letter and use letters, digits, spaces, . ' or -`;
+  }
+  if (!/[A-Za-z]{2}/.test(text)) return `${label} must contain letters`;
+  return "";
+};
+
+/**
  * An organisation or firm name.
  *
  * Digits are allowed, because real firm names use them (3M, 24x7 Recyclers),
@@ -181,6 +201,11 @@ export const pinCode = (label = "Pin Code", { required = true } = {}) => (value)
 export const pan = (label = "PAN Number", { required = true } = {}) => (value) => {
   if (trim(value) === "") return required ? `${label} is required` : "";
   return v.pan(value);
+};
+
+export const aadhaar = (label = "Aadhaar Number", { required = true } = {}) => (value) => {
+  if (trim(value) === "") return required ? `${label} is required` : "";
+  return v.aadhaar(value);
 };
 
 export const gstin = (panField = "PAN_Number", { required = true } = {}) => (value, all) => {

@@ -1,17 +1,21 @@
 import { useMemo, useState } from "react";
-import Badge from "../../components/common/Badge";
 import Button from "../../components/common/Button";
 import Card from "../../components/common/Card";
+import ConfirmDialog from "../../components/common/ConfirmDialog";
 import DataTable from "../../components/common/DataTable";
 import { SelectInput } from "../../components/common/Field";
+import { rowActionsColumn } from "../../components/common/rowActions";
 import { Banner, EmptyState } from "../../components/common/States";
 import { SETTING } from "../../config/appConfig";
+import { INWARD_MMRF, isWriteConfigured } from "../../config/driveSchema";
 import { useAuth } from "../../context/AuthContext";
 import { useSettings } from "../../context/SettingsContext";
 import { useToast } from "../../context/ToastContext";
 import { active, useSheets } from "../../hooks/useSheets";
-import { saveMmrfInward } from "../../services/inwardService";
+import { useUserNames } from "../../hooks/useUserNames";
+import { deleteInwardBatch, saveMmrfInward } from "../../services/inwardService";
 import { date, kg, num, today } from "../../utils/format";
+import BatchEntryDialog from "./BatchEntryDialog";
 import { useCollectionDate } from "./useCollectionDate";
 
 /**
@@ -20,16 +24,23 @@ import { useCollectionDate } from "./useCollectionDate";
  * no photos, and not tracked for certificates.
  */
 export default function MmrfInwardTab() {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const { list } = useSettings();
   const toast = useToast();
   const { data, loading, error, reload } = useSheets(["mmrfs", "inwardMmrf"]);
+  const { nameOf } = useUserNames(); // the entry stores a User_Id, not a name
 
   const [area, setArea] = useState("");
   const { value: collectionDate, setValue: setCollectionDate, max, min, error: dateError } =
     useCollectionDate();
   const [amounts, setAmounts] = useState({});
   const [saving, setSaving] = useState(false);
+
+  // One saved entry at a time: viewed, edited or about to be deleted.
+  const [viewing, setViewing] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const [confirming, setConfirming] = useState(null);
+  const [removing, setRemoving] = useState("");
 
   const centres = useMemo(
     () => active(data.mmrfs).filter((m) => !area || m.Area === area),
@@ -66,6 +77,36 @@ export default function MmrfInwardTab() {
     }
   };
 
+  // A centre that has since been deleted still has to show as something in a
+  // saved entry, so the code it was recorded under stands in for the name.
+  const centreName = (code) =>
+    data.mmrfs.find((m) => m.MMRF_Code === code)?.MMRF_Name || "";
+
+  const confirmDelete = async () => {
+    const entry = confirming;
+    if (!entry) return;
+
+    setRemoving(entry.id);
+    try {
+      await deleteInwardBatch({
+        tab: INWARD_MMRF,
+        rows: entry.rows,
+        label: `${entry.Area} ${entry.Collection_Date}`,
+        user,
+      });
+      setConfirming(null);
+      toast.success(
+        "Entry deleted",
+        `${entry.Area} on ${date(entry.Collection_Date)} has been removed and archived.`
+      );
+      reload();
+    } catch (err) {
+      toast.error("Could not delete the entry", err.message);
+    } finally {
+      setRemoving("");
+    }
+  };
+
   // The saved-entries list groups the per-MMRF rows back into one row per area and date.
   const savedEntries = useMemo(() => {
     const byBatch = new Map();
@@ -76,11 +117,15 @@ export default function MmrfInwardTab() {
         byBatch.set(key, {
           id: key, Collection_Date: row.Collection_Date, Area: row.Area,
           Total_Kg: 0, Centres: 0, Created_By: row.Created_By, Status: row.Status || "Active",
+          // Kept with the entry so View, Edit and Delete can work on the rows
+          // the entry was actually made of.
+          rows: [],
         });
       }
       const entry = byBatch.get(key);
       entry.Total_Kg += Number(row.Waste_Collected_Kg) || 0;
       entry.Centres += 1;
+      entry.rows.push(row);
     }
     return [...byBatch.values()].sort((a, b) =>
       String(b.Collection_Date).localeCompare(String(a.Collection_Date))
@@ -179,16 +224,76 @@ export default function MmrfInwardTab() {
             rows={savedEntries} loading={loading} error={error} onRetry={reload}
             exportName="Inward_MMRF" emptyText="No MMRF entries yet"
             columns={[
-              { key: "Collection_Date", header: "Date", render: (r) => date(r.Collection_Date) },
+              {
+                key: "Collection_Date", header: "Waste collection date",
+                render: (r) => date(r.Collection_Date),
+              },
               { key: "Area", header: "Area" },
-              { key: "Centres", header: "Centres", align: "right" },
-              { key: "Total_Kg", header: "Total", align: "right", render: (r) => kg(r.Total_Kg) },
-              { key: "Created_By", header: "Entered by", render: (r) => r.Created_By || "—" },
-              { key: "Status", header: "Status", render: (r) => <Badge>{r.Status}</Badge> },
+              {
+                key: "Total_Kg", header: "Total waste collected", align: "right",
+                render: (r) => kg(r.Total_Kg),
+              },
+              {
+                key: "Created_By", header: "Entered by",
+                // The sheet keeps the User_Id so a rename never rewrites
+                // history; the reader wants the person.
+                render: (r) => nameOf(r.Created_By) || "—",
+                exportValue: (r) => nameOf(r.Created_By),
+              },
+              rowActionsColumn({
+                idKey: "id",
+                canWrite: isWriteConfigured(),
+                busyId: removing,
+                labelFor: (r) => `${r.Area} on ${date(r.Collection_Date)}`,
+                onView: setViewing,
+                // An MMRF entry is a whole area's figures in one row per
+                // centre, so correcting it is a Super Admin's job rather than
+                // something a supervisor sends for approval piece by piece.
+                onEdit: isAdmin ? setEditing : undefined,
+                onDelete: isAdmin ? setConfirming : undefined,
+              }),
             ]}
           />
         </Card>
       </div>
+
+      {(viewing || editing) && (
+        <BatchEntryDialog
+          key={(viewing || editing).id}
+          open
+          tab={INWARD_MMRF}
+          entry={viewing || editing}
+          rows={(viewing || editing).rows}
+          quantityField="Waste_Collected_Kg"
+          codeField="MMRF_Code"
+          codeHeader="MMRF name"
+          nameFor={(row) => centreName(row.MMRF_Code)}
+          readOnly={Boolean(viewing)}
+          onSaved={() => { setEditing(null); reload(); }}
+          onClose={() => { setViewing(null); setEditing(null); }}
+        />
+      )}
+
+      <ConfirmDialog
+        open={Boolean(confirming)}
+        title="Delete this entry?"
+        subtitle={
+          confirming ? `${confirming.Area} · ${date(confirming.Collection_Date)}` : ""
+        }
+        message={
+          confirming
+            ? `All ${confirming.Centres} centre ${confirming.Centres === 1 ? "row" : "rows"} ` +
+              `of this entry (${kg(confirming.Total_Kg)}) will be removed from the sheet, ` +
+              "and the waste will no longer count towards stock or reports."
+            : ""
+        }
+        note="A full copy of every row is archived to Deleted_Items before it is removed, so the entry can still be restored."
+        confirmLabel="Delete entry"
+        busy={Boolean(removing)}
+        busyText="Deleting and archiving…"
+        onConfirm={confirmDelete}
+        onCancel={() => setConfirming(null)}
+      />
     </>
   );
 }

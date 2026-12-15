@@ -55,5 +55,20 @@ export function useSheetData(tabName, { enabled = true } = {}) {
     setRows((prev) => prev.filter((r) => String(r[idColumn]) !== String(id)));
   }, []);
 
-  return { rows, loading, error, reload: () => load(true), addRow, removeRow };
+  /**
+   * Show a just-saved change straight away.
+   *
+   * Same reason as addRow and removeRow: the CSV endpoint can keep serving the
+   * pre-write copy, so a status switched on screen would flick back to its old
+   * value when the reload lands. Patching the row keeps the screen honest
+   * until the sheet catches up.
+   */
+  const patchRow = useCallback((idColumn, id, patch) => {
+    if (!idColumn || id === undefined || id === null) return;
+    setRows((prev) =>
+      prev.map((r) => (String(r[idColumn]) === String(id) ? { ...r, ...patch } : r))
+    );
+  }, []);
+
+  return { rows, loading, error, reload: () => load(true), addRow, removeRow, patchRow };
 }

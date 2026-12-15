@@ -60,6 +60,21 @@ export const toInputDate = (value) => {
 
 export const today = () => toInputDate(new Date());
 
+/**
+ * A date moved by whole days, as a YYYY-MM-DD string.
+ *
+ * The arithmetic and the formatting both work in local time. Taking the day
+ * off a Date and then calling toISOString() crosses back into UTC, which east
+ * of Greenwich lands on the day before the one intended — a linkage closed on
+ * the wrong date, silently.
+ */
+export const shiftDate = (value, days) => {
+  const d = parseDate(value);
+  if (!d) return "";
+  const moved = new Date(d.getFullYear(), d.getMonth(), d.getDate() + days);
+  return toInputDate(moved);
+};
+
 export const daysBetween = (a, b) => {
   const d1 = parseDate(a);
   const d2 = parseDate(b);

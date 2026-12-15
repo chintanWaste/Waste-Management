@@ -30,6 +30,8 @@ export const EMPTY_BWG = {
   PAN_Number: "",
   PAN_Not_Available: "No",
   Agreement_Type: "",
+  MoU_Type: "",
+  MoU_End_Date: "",
   Bank_Account_Name: "",
   Bank_Name: "",
   Account_Number: "",
@@ -80,6 +82,18 @@ export function makeBwgRules({ documents, lists = {}, requireDocuments = true })
     PAN_Not_Available: r.choice("PAN availability", ["Yes", "No"]),
 
     Agreement_Type: r.choice("Type of Agreement", lists.agreementTypes),
+
+    MoU_Type: r.choice("MoU Type", lists.mouTypes),
+
+    // As on the vendor form: only a fixed-term MoU carries an end date, and it
+    // cannot fall before the day the BWG was onboarded.
+    MoU_End_Date: r.when(
+      (all) => all.MoU_Type === "Fixed-term",
+      r.dateField("MoU End Date", {
+        notBefore: "Onboarding_Date",
+        notBeforeLabel: "onboarding date",
+      })
+    ),
 
     // Required for all agreement types (section 8.1).
     Bank_Account_Name: r.orgName("Bank Account Name", { max: 120 }),

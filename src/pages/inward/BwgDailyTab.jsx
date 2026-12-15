@@ -2,19 +2,22 @@ import { useMemo, useState } from "react";
 import Badge from "../../components/common/Badge";
 import Button from "../../components/common/Button";
 import Card from "../../components/common/Card";
+import ConfirmDialog from "../../components/common/ConfirmDialog";
 import DataTable from "../../components/common/DataTable";
-import FileUpload from "../../components/common/FileUpload";
 import PhotoThumbs, { photoLinks } from "../../components/common/PhotoThumbs";
 import { SelectInput } from "../../components/common/Field";
+import { rowActionsColumn } from "../../components/common/rowActions";
 import { Banner, EmptyState } from "../../components/common/States";
 import { SETTING } from "../../config/appConfig";
+import { INWARD_BWG, isWriteConfigured } from "../../config/driveSchema";
 import { useAuth } from "../../context/AuthContext";
 import { useSettings } from "../../context/SettingsContext";
 import { useToast } from "../../context/ToastContext";
 import { active, useSheets } from "../../hooks/useSheets";
-import { saveBwgInward } from "../../services/inwardService";
+import { deleteInwardBatch, saveBwgInward } from "../../services/inwardService";
 import { vendorOnDate } from "../../services/linkageService";
 import { date, kg, parseDate } from "../../utils/format";
+import BatchEntryDialog from "./BatchEntryDialog";
 import { useCollectionDate } from "./useCollectionDate";
 
 /**
@@ -25,8 +28,8 @@ import { useCollectionDate } from "./useCollectionDate";
  * users enter 0 for a BWG with no collection that day. There is no draft.
  */
 export default function BwgDailyTab() {
-  const { user } = useAuth();
-  const { list, number } = useSettings();
+  const { user, isAdmin } = useAuth();
+  const { list } = useSettings();
   const toast = useToast();
   const { data, loading, error, reload } = useSheets(["bwgs", "vendors", "linkage", "inwardBwg"]);
 
@@ -34,39 +37,48 @@ export default function BwgDailyTab() {
   const { value: collectionDate, setValue: setCollectionDate, min, max, error: dateError } =
     useCollectionDate();
   const [amounts, setAmounts] = useState({});
-  const [photo, setPhoto] = useState(null);
   const [saving, setSaving] = useState(false);
+
+  // One saved entry at a time: viewed, edited or about to be deleted.
+  const [viewing, setViewing] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const [confirming, setConfirming] = useState(null);
+  const [removing, setRemoving] = useState("");
 
   const vendorName = useMemo(
     () => Object.fromEntries(data.vendors.map((v) => [v.Vendor_Code, v.Vendor_Name])),
     [data.vendors]
   );
 
-  /** Eligible BWGs: active, in the area, onboarded by the date, linked that day. */
-  const eligible = useMemo(() => {
+  /** Vendors still in service; a link to a deactivated one does not count. */
+  const vendorIsActive = useMemo(
+    () => new Set(active(data.vendors).map((v) => v.Vendor_Code)),
+    [data.vendors]
+  );
+
+  /** Active BWGs of the area, onboarded on or before the date. */
+  const onboarded = useMemo(() => {
     if (!area || !collectionDate) return [];
     const when = parseDate(collectionDate);
 
     return active(data.bwgs)
       .filter((b) => b.Area === area)
       .filter((b) => {
-        const onboarded = parseDate(b.Onboarding_Date);
-        return onboarded && onboarded <= when;
-      })
-      .map((b) => ({ ...b, vendorCode: vendorOnDate(data.linkage, b.BWG_Code, collectionDate) }))
-      .filter((b) => b.vendorCode);
-  }, [data.bwgs, data.linkage, area, collectionDate]);
+        const start = parseDate(b.Onboarding_Date);
+        return start && start <= when;
+      });
+  }, [data.bwgs, area, collectionDate]);
 
-  const skipped = useMemo(() => {
-    if (!area || !collectionDate) return 0;
-    const when = parseDate(collectionDate);
-    return active(data.bwgs).filter(
-      (b) =>
-        b.Area === area &&
-        parseDate(b.Onboarding_Date) <= when &&
-        !vendorOnDate(data.linkage, b.BWG_Code, collectionDate)
-    ).length;
-  }, [data.bwgs, data.linkage, area, collectionDate]);
+  /** Of those, the ones linked that day to a vendor who is still active. */
+  const eligible = useMemo(
+    () =>
+      onboarded
+        .map((b) => ({ ...b, vendorCode: vendorOnDate(data.linkage, b.BWG_Code, collectionDate) }))
+        .filter((b) => b.vendorCode && vendorIsActive.has(b.vendorCode)),
+    [onboarded, data.linkage, collectionDate, vendorIsActive]
+  );
+
+  const skipped = onboarded.length - eligible.length;
 
   const existing = data.inwardBwg.find(
     (r) =>
@@ -78,7 +90,7 @@ export default function BwgDailyTab() {
   const allFilled =
     eligible.length > 0 &&
     eligible.every((b) => amounts[b.BWG_Code] !== undefined && amounts[b.BWG_Code] !== "");
-  const canSave = allFilled && Boolean(photo) && !dateError && !existing;
+  const canSave = allFilled && !dateError && !existing;
 
   const submit = async () => {
     setSaving(true);
@@ -88,15 +100,44 @@ export default function BwgDailyTab() {
         vendorCode: b.vendorCode,
         kg: Number(amounts[b.BWG_Code]) || 0,
       }));
-      await saveBwgInward({ collectionDate, area, lines, photo, user });
+      await saveBwgInward({ collectionDate, area, lines, user });
       toast.success(`${area} entry saved`, `${kg(total)} across ${lines.length} BWGs on ${date(collectionDate)}.`);
       setAmounts({});
-      setPhoto(null);
       reload();
     } catch (err) {
       toast.error("Could not save the entry", err.message);
     } finally {
       setSaving(false);
+    }
+  };
+
+  // A BWG that has since been deleted still has to show as something in a
+  // saved entry, so the code it was recorded under stands in for the name.
+  const bwgName = (code) =>
+    data.bwgs.find((b) => b.BWG_Code === code)?.BWG_Name || "";
+
+  const confirmDelete = async () => {
+    const entry = confirming;
+    if (!entry) return;
+
+    setRemoving(entry.id);
+    try {
+      await deleteInwardBatch({
+        tab: INWARD_BWG,
+        rows: entry.rows,
+        label: `${entry.Area} ${entry.Collection_Date}`,
+        user,
+      });
+      setConfirming(null);
+      toast.success(
+        "Entry deleted",
+        `${entry.Area} on ${date(entry.Collection_Date)} has been removed and archived.`
+      );
+      reload();
+    } catch (err) {
+      toast.error("Could not delete the entry", err.message);
+    } finally {
+      setRemoving("");
     }
   };
 
@@ -109,13 +150,18 @@ export default function BwgDailyTab() {
         byBatch.set(key, {
           id: key, Collection_Date: row.Collection_Date, Area: row.Area,
           Total_Kg: 0, BWGs: 0, Status: row.Status || "Active",
-          // One photo is taken for the whole batch, so every row carries it.
+          // Entries made before the photo was dropped carry one per batch,
+          // on every row of it.
           Photo_File_Id: row.Photo_File_Id || "",
+          // Kept with the entry so View, Edit and Delete can work on the rows
+          // the entry was actually made of.
+          rows: [],
         });
       }
       const entry = byBatch.get(key);
       entry.Total_Kg += Number(row.Waste_Collected_Kg) || 0;
       entry.BWGs += 1;
+      entry.rows.push(row);
     }
     return [...byBatch.values()].sort((a, b) =>
       String(b.Collection_Date).localeCompare(String(a.Collection_Date))
@@ -160,8 +206,9 @@ export default function BwgDailyTab() {
         {skipped > 0 && (
           <div style={{ marginTop: 14 }}>
             <Banner tone="warn">
-              {skipped} BWG{skipped === 1 ? " is" : "s are"} not listed because they had no linked
-              vendor on this date. Link them on the BWG–Vendor linkage page first.
+              {skipped} BWG{skipped === 1 ? " is" : "s are"} not listed because they had no active
+              linked vendor on this date — either none was linked, or the linked vendor has been
+              deactivated. Link them to an active vendor on the BWG–Vendor linkage page first.
             </Banner>
           </div>
         )}
@@ -207,15 +254,6 @@ export default function BwgDailyTab() {
               </table>
             </div>
 
-            <div className="formsection" style={{ marginTop: 16 }}>
-              <FileUpload
-                label="Photo" required accept="image/jpeg,image/png"
-                maxMb={number(SETTING.maxPhotoMb, 3)}
-                helpText="One photo per submission, covering this area and date."
-                value={photo} onChange={setPhoto}
-              />
-            </div>
-
             <div className="formactions">
               <span className="u-small u-muted u-grow">
                 Enter 0 for a BWG with no collection that day. There is no draft — submit once
@@ -245,10 +283,60 @@ export default function BwgDailyTab() {
                 render: (r) => <PhotoThumbs value={r.Photo_File_Id} />,
               },
               { key: "Status", header: "Status", render: (r) => <Badge>{r.Status}</Badge> },
+              rowActionsColumn({
+                idKey: "id",
+                canWrite: isWriteConfigured(),
+                busyId: removing,
+                labelFor: (r) => `${r.Area} on ${date(r.Collection_Date)}`,
+                onView: setViewing,
+                // A day's entry is one row per BWG, with the vendor of that
+                // day written onto each, so correcting it is a Super Admin's
+                // job rather than a supervisor's row-by-row approval.
+                onEdit: isAdmin ? setEditing : undefined,
+                onDelete: isAdmin ? setConfirming : undefined,
+              }),
             ]}
           />
         </Card>
       </div>
+
+      {(viewing || editing) && (
+        <BatchEntryDialog
+          key={(viewing || editing).id}
+          open
+          tab={INWARD_BWG}
+          entry={viewing || editing}
+          rows={(viewing || editing).rows}
+          quantityField="Waste_Collected_Kg"
+          codeField="BWG_Code"
+          codeHeader="BWG"
+          nameFor={(row) => bwgName(row.BWG_Code)}
+          readOnly={Boolean(viewing)}
+          onSaved={() => { setEditing(null); reload(); }}
+          onClose={() => { setViewing(null); setEditing(null); }}
+        />
+      )}
+
+      <ConfirmDialog
+        open={Boolean(confirming)}
+        title="Delete this entry?"
+        subtitle={
+          confirming ? `${confirming.Area} · ${date(confirming.Collection_Date)}` : ""
+        }
+        message={
+          confirming
+            ? `All ${confirming.BWGs} BWG ${confirming.BWGs === 1 ? "row" : "rows"} of ` +
+              `this entry (${kg(confirming.Total_Kg)}) will be removed from the sheet, ` +
+              "and the waste will no longer count towards stock, certificates or reports."
+            : ""
+        }
+        note="A full copy of every row is archived to Deleted_Items before it is removed, so the entry can still be restored."
+        confirmLabel="Delete entry"
+        busy={Boolean(removing)}
+        busyText="Deleting and archiving…"
+        onConfirm={confirmDelete}
+        onCancel={() => setConfirming(null)}
+      />
     </>
   );
 }

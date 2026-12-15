@@ -11,7 +11,7 @@ import {
   LINKAGE, isWriteConfigured, WRITE_NOT_CONFIGURED,
 } from "../config/driveSchema";
 import { appendRow, readTab, updateRow } from "./sheetsApi";
-import { parseDate } from "../utils/format";
+import { parseDate, shiftDate } from "../utils/format";
 
 const isCurrent = (row) =>
   String(row.Is_Current || "").toLowerCase() === "yes" ||
@@ -91,9 +91,7 @@ export async function assignVendor({ bwgCodes, vendorCode, fromDate, user }) {
   const current = currentLinks(rows);
 
   // The previous allocation ends the day before the new one begins.
-  const dayBefore = new Date(parseDate(fromDate));
-  dayBefore.setDate(dayBefore.getDate() - 1);
-  const closedOn = dayBefore.toISOString().slice(0, 10);
+  const closedOn = shiftDate(fromDate, -1);
 
   let counter = nextLinkageId(rows);
   const now = new Date().toISOString();
@@ -106,10 +104,18 @@ export async function assignVendor({ bwgCodes, vendorCode, fromDate, user }) {
     if (open && open.Vendor_Code === vendorCode) { skipped += 1; continue; }
 
     if (open) {
-      if (parseDate(open.Linked_From_Date) > parseDate(fromDate)) {
+      /*
+       * The new allocation has to begin after the current one did, not merely
+       * not before it. Starting both on the same day would close the old row
+       * on the day before its own start date — a period running backwards,
+       * which then reads as a gap in the history and makes vendorOnDate
+       * answer for a day the vendor never collected.
+       */
+      if (parseDate(open.Linked_From_Date) >= parseDate(fromDate)) {
         throw new Error(
-          `${bwgCode} is already linked to ${open.Vendor_Code} from ` +
-            `${open.Linked_From_Date}. Choose a later start date.`
+          `${bwgCode} has been linked to ${open.Vendor_Code} since ` +
+            `${open.Linked_From_Date}. The new vendor has to start after that ` +
+            `date — choose ${shiftDate(open.Linked_From_Date, 1)} or later.`
         );
       }
       await updateRow(LINKAGE.tab, LINKAGE.idColumn, open.Linkage_Id, {

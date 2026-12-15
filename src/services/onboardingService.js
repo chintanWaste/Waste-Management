@@ -95,8 +95,49 @@ function mmrfFields(values) {
     Capacity_Kg_Per_Day: values.Capacity_Kg_Per_Day,
     Number_Of_Workers: values.Number_Of_Workers,
     Supervised_By: values.Supervised_By.trim(),
+    Aadhaar_Number: values.Aadhaar_Number.replace(/[\s-]/g, ""),
+    PAN_Number: values.PAN_Number.trim().toUpperCase(),
+    Remarks: values.Remarks.trim(),
   };
 }
+
+/**
+ * Refuses to write a column the Sheet does not have.
+ *
+ * The Apps Script writes by header name: a key with no matching header is
+ * dropped without a word, so a field added here but not in the Sheet looks
+ * saved on screen and is simply absent afterwards. Saying which headers are
+ * missing turns that silence into something the Super Admin can act on.
+ *
+ * Read from the rows themselves, whose keys are the header row. An empty tab
+ * tells us nothing, so the check is skipped there.
+ *
+ * Reads are cached for a few minutes, and a header added a moment ago is not
+ * in that copy — so anything that looks missing is confirmed against a fresh
+ * read before the save is refused.
+ */
+async function assertColumnsExist(rows, tab, columns) {
+  const missingIn = (list) =>
+    list.length
+      ? columns.filter((c) => !Object.keys(list[0]).includes(c))
+      : [];
+
+  if (!missingIn(rows).length) return;
+
+  const latest = await readTab(tab, { force: true }).catch(() => []);
+  const missing = missingIn(latest);
+  if (!missing.length) return;
+
+  throw new Error(
+    `The ${tab} tab of the Google Sheet has no ${missing.join(", ")} column` +
+      `${missing.length === 1 ? "" : "s"}. Add ${missing.length === 1 ? "that header" : "those headers"} ` +
+      "to the first row of the tab, then save again — anything written to a " +
+      "column the Sheet does not have is discarded."
+  );
+}
+
+/** The columns added after the first release, so an older Sheet is caught. */
+const MMRF_ADDED_COLUMNS = ["Aadhaar_Number", "PAN_Number", "Remarks"];
 
 /** Refuses a name already used in the same area, ignoring one code when editing. */
 function assertMmrfNameFree(existing, values, exceptCode) {
@@ -119,6 +160,7 @@ export async function createMmrf({ values, documents, user }) {
 
   // Name must be unique within an area (section 9).
   assertMmrfNameFree(existing, values);
+  await assertColumnsExist(existing, MMRFS.tab, MMRF_ADDED_COLUMNS);
 
   const code = nextCode(existing, "MMRF_Code", "MMRF");
   const link = await uploadDocument({
@@ -150,6 +192,7 @@ export async function updateMmrf({ code, values, documents, existing, user }) {
 
   const all = await readTab(MMRFS.tab).catch(() => []);
   assertMmrfNameFree(all, values, code);
+  await assertColumnsExist(all, MMRFS.tab, MMRF_ADDED_COLUMNS);
 
   const patch = {
     ...mmrfFields(values),
@@ -268,6 +311,10 @@ function driverFields(values) {
     Driver_Name: values.Driver_Name.trim(),
     Licence_Number: values.Licence_Number.trim().toUpperCase(),
     Contact_Number: values.Contact_Number,
+    Emergency_Contact_Number: values.Emergency_Contact_Number,
+    // Stored as the twelve digits alone, however it was typed.
+    Aadhaar_Number: values.Aadhaar_Number.replace(/[\s-]/g, ""),
+    PAN_Number: values.PAN_Number.trim().toUpperCase(),
     Licence_Validity_Date: values.Licence_Validity_Date,
   };
 }

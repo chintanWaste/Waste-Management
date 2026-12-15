@@ -81,7 +81,7 @@ export default function DispatchList({
 
       {viewing && (
         <>
-          <div className="scrim scrim--show" onClick={() => setViewing(null)} />
+          <div className="scrim scrim--show scrim--drawer" onClick={() => setViewing(null)} />
           <div className="drawer" role="dialog" aria-label={`Lines of ${viewing.Dispatch_Code}`}>
             <div className="drawer__head">
               <div>

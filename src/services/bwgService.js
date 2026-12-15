@@ -57,6 +57,10 @@ function fieldsFromForm(values) {
     PAN_Number: panAvailable ? values.PAN_Number.toUpperCase() : "",
     PAN_Not_Available: values.PAN_Not_Available,
     Agreement_Type: values.Agreement_Type,
+    MoU_Type: values.MoU_Type,
+    // An end date belongs only to a fixed-term MoU: switching back to an
+    // ongoing one has to clear the date already on the row, not leave it.
+    MoU_End_Date: values.MoU_Type === "Fixed-term" ? values.MoU_End_Date : "",
     Bank_Account_Name: values.Bank_Account_Name.trim(),
     Bank_Name: values.Bank_Name.trim(),
     Account_Number: values.Account_Number,
@@ -163,6 +167,27 @@ export async function updateBwg({ code, values, documents, existing, user }) {
   await updateRow(BWGS.tab, BWGS.idColumn, code, patch);
 
   return { code, row: { ...existing, BWG_Code: code, ...patch } };
+}
+
+/**
+ * Switches a BWG between Active and Inactive.
+ *
+ * An inactive BWG keeps all its history but is no longer listed for daily
+ * inward entry, so a generator that has stopped giving waste can be closed
+ * off without being deleted. The audit columns are stamped so the change
+ * stays attributable.
+ */
+export async function setBwgStatus({ code, status, user }) {
+  requireWrite();
+
+  const patch = {
+    Status: status,
+    Updated_By: user?.id || "",
+    Updated_On: new Date().toISOString(),
+  };
+
+  await updateRow(BWGS.tab, BWGS.idColumn, code, patch);
+  return patch;
 }
 
 /**

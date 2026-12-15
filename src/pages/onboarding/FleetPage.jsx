@@ -186,6 +186,9 @@ export default function FleetPage() {
     { key: "Driver_Name", header: "Driver Name" },
     { key: "Licence_Number", header: "Licence Number" },
     { key: "Contact_Number", header: "Contact" },
+    { key: "Emergency_Contact_Number", header: "Emergency Contact" },
+    { key: "Aadhaar_Number", header: "Aadhaar" },
+    { key: "PAN_Number", header: "PAN", render: (r) => r.PAN_Number || "—" },
     {
       key: "Licence_Validity_Date", header: "Licence Valid To",
       render: (r) => <ValidityCell value={r.Licence_Validity_Date} warnDays={warnDays} />,
@@ -279,7 +282,7 @@ export default function FleetPage() {
       <Modal
         open={driverFormOpen}
         title="Add Driver"
-        subtitle="All fields are required"
+        subtitle="All fields are required except the PAN number"
         size="md"
         onClose={() => setDriverFormOpen(false)}
         busy={saving}

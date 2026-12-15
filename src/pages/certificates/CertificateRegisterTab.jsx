@@ -21,7 +21,7 @@ import { date, kg } from "../../utils/format";
  * reason, which returns the quantity to the vendor certificate.
  */
 export default function CertificateRegisterTab({ data, reload, loading, error }) {
-  const { user, isSuperAdmin } = useAuth();
+  const { user, isAdmin } = useAuth();
   const { text } = useSettings();
   const toast = useToast();
 
@@ -139,7 +139,7 @@ export default function CertificateRegisterTab({ data, reload, loading, error })
               render: (r) =>
                 String(r.Status || "").toLowerCase() === "cancelled" ? (
                   <span className="u-small u-muted" title={r.Cancelled_Reason}>Cancelled</span>
-                ) : isSuperAdmin ? (
+                ) : isAdmin ? (
                   <button className="btn btn--ghost btn--sm" onClick={() => setCancelling(r)}>
                     <Ban size={13} aria-hidden="true" />
                     Cancel

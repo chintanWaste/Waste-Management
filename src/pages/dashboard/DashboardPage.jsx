@@ -20,7 +20,7 @@ const INITIAL_FILTERS = {
 
 /** Every figure here is derived from the Google Sheet — nothing is hard-coded. */
 export default function DashboardPage() {
-  const { user, isSuperAdmin } = useAuth();
+  const { user, isAdmin } = useAuth();
   const [filters, setFilters] = useState(INITIAL_FILTERS);
 
   const { summary, charts, alerts, range, loading, error, reload } =
@@ -43,7 +43,7 @@ export default function DashboardPage() {
       <PageHeader
         title={`Good day, ${user?.name?.split(" ")[0] || "there"}`}
         description={
-          isSuperAdmin
+          isAdmin
             ? `Collection, stock, dispatch and certificates · ${periodLabel(range)}`
             : `Your assigned sources: ${user?.sources?.join(", ") || "—"}`
         }
@@ -70,7 +70,7 @@ export default function DashboardPage() {
       <DashboardFilters
         value={filters}
         onChange={setFilters}
-        allowedSources={isSuperAdmin ? null : user?.sources}
+        allowedSources={isAdmin ? null : user?.sources}
       />
 
       <SummaryCards s={summary} loading={loading} />
@@ -82,7 +82,7 @@ export default function DashboardPage() {
 
       <div className="grid grid--2" style={{ marginTop: 16 }}>
         <WasteStreamChart data={charts.streams} />
-        <AlertsPanel alerts={alerts} canClose={isSuperAdmin} />
+        <AlertsPanel alerts={alerts} canClose={isAdmin} />
       </div>
 
       <div style={{ marginTop: 16 }}>

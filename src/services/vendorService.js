@@ -71,6 +71,7 @@ function fieldsFromForm(values) {
     MoU_End_Date: values.MoU_Type === "Fixed-term" ? values.MoU_End_Date : "",
     Bank_Account_Name: values.Bank_Account_Name.trim(),
     Bank_Name: values.Bank_Name.trim(),
+    Bank_Address: values.Bank_Address.trim(),
     Account_Number: values.Account_Number,
     Branch_Name: values.Branch_Name.trim(),
     IFSC_Code: values.IFSC_Code.toUpperCase(),
@@ -146,6 +147,27 @@ export async function updateVendor({ code, values, documents, existing, user }) 
   await updateRow(VENDORS.tab, VENDORS.idColumn, code, patch);
 
   return { code, row: { ...existing, Vendor_Code: code, ...patch } };
+}
+
+/**
+ * Switches a vendor between Active and Inactive.
+ *
+ * The directory toggles the status in place rather than opening the edit form,
+ * because this is the one field that changes on its own — a vendor whose MoU
+ * has lapsed is set Inactive without anything else about them changing. The
+ * audit columns are stamped so the change is still attributable.
+ */
+export async function setVendorStatus({ code, status, user }) {
+  requireWrite();
+
+  const patch = {
+    Status: status,
+    Updated_By: user?.id || "",
+    Updated_On: new Date().toISOString(),
+  };
+
+  await updateRow(VENDORS.tab, VENDORS.idColumn, code, patch);
+  return patch;
 }
 
 /**

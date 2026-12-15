@@ -98,7 +98,7 @@ export async function exportPdf({
    * export.
    */
   const logo = await loadLogo(APP.logoUrl);
-  const logoWidth = drawLogo(doc, logo, { x: 40, y: 26, maxWidth: 96, maxHeight: 44 });
+  const logoWidth = drawLogo(doc, logo, { x: 40, y: 26, maxWidth: 40, maxHeight: 26 });
   const textX = logoWidth ? 40 + logoWidth + 14 : 40;
 
   doc.setFont("helvetica", "bold");

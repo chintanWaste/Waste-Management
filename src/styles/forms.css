@@ -68,8 +68,20 @@
 }
 
 /* Filter bar */
+
+/*
+ * The filters line up by their tops, which puts every label on one line and
+ * every control on the next.
+ *
+ * Aligning the bottoms instead looks equivalent and is not: a filter is a
+ * label, a control and sometimes a hint under it ("No BWGs to filter yet",
+ * shown while the list it filters is still empty). A filter carrying a hint is
+ * taller than one without, so bottom alignment pushed the hintless filter —
+ * label and all — down by the height of its neighbour's hint. That is why the
+ * search box on the onboarding screens sat lower than the dropdowns beside it.
+ */
 .filterbar {
-  display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end;
+  display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-start;
   padding: 14px 16px;
   background: var(--c-surface);
   border: 1px solid var(--c-line);
@@ -77,6 +89,18 @@
   margin-bottom: 16px;
 }
 .filterbar .field { min-width: 150px; }
+
+/*
+ * A filter bar item with no label of its own — the Clear button, whether it is
+ * bare or wrapped in a .field — belongs on the line of the controls, not the
+ * line of the labels. It is let down by exactly one label: the label's own
+ * line box (12.5px at the inherited line-height of 1.5) plus the 6px gap that
+ * .field puts between a label and its control.
+ */
+.filterbar > .btn,
+.filterbar > .field:not(:has(> .field__label)) {
+  margin-top: calc(12.5px * 1.5 + 6px);
+}
 
 @media (max-width: 640px) {
   .formactions { flex-direction: column-reverse; }

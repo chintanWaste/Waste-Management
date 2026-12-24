@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import PageHeader from "../../components/common/PageHeader";
 import Tabs from "../../components/common/Tabs";
 import { Banner } from "../../components/common/States";
 import { useAuth } from "../../context/AuthContext";
+import useStickyTab from "../../hooks/useStickyTab";
 import BwgCharacterisationTab from "./BwgCharacterisationTab";
 import BwgDailyTab from "./BwgDailyTab";
 import MmrfInwardTab from "./MmrfInwardTab";
@@ -17,7 +18,7 @@ const ALL_TABS = [
   { key: "mmrf", label: "MMRF", source: "MMRF", Component: MmrfInwardTab },
   { key: "rrr", label: "RRR on Wheels", source: "RRR", Component: RrrInwardTab },
   { key: "bwg", label: "BWG daily", source: "BWG", Component: BwgDailyTab },
-  { key: "characterisation", label: "BWG characterisation", source: "BWG", Component: BwgCharacterisationTab },
+  { key: "characterisation", label: "BWG Categorisation", source: "BWG", Component: BwgCharacterisationTab },
   { key: "special", label: "Special collection", source: "SPECIAL", Component: SpecialCollectionTab },
 ];
 
@@ -25,7 +26,7 @@ export default function InwardPage() {
   const { canUseSource } = useAuth();
 
   const tabs = useMemo(() => ALL_TABS.filter((t) => canUseSource(t.source)), [canUseSource]);
-  const [activeKey, setActiveKey] = useState(tabs[0]?.key);
+  const [activeKey, setActiveKey] = useStickyTab("inward", tabs.map((t) => t.key));
 
   const current = tabs.find((t) => t.key === activeKey) || tabs[0];
 

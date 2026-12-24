@@ -1,7 +1,7 @@
-import { useState } from "react";
 import PageHeader from "../../components/common/PageHeader";
 import Tabs from "../../components/common/Tabs";
 import { useSheets } from "../../hooks/useSheets";
+import useStickyTab from "../../hooks/useStickyTab";
 import CertificateRegisterTab from "./CertificateRegisterTab";
 import DiversionCertificatesTab from "./DiversionCertificatesTab";
 import VendorCertificatesTab from "./VendorCertificatesTab";
@@ -14,7 +14,7 @@ const TAB_LIST = [
 ];
 
 export default function CertificatesPage() {
-  const [activeKey, setActiveKey] = useState("vendor");
+  const [activeKey, setActiveKey] = useStickyTab("certificates", TAB_LIST.map((t) => t.key));
 
   const { data, loading, error, reload } = useSheets([
     "vendors", "bwgs", "dispatch", "dispatchLines",

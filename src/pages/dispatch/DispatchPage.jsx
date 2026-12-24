@@ -1,10 +1,11 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import PageHeader from "../../components/common/PageHeader";
 import Tabs from "../../components/common/Tabs";
 import { Banner } from "../../components/common/States";
 import { SOURCE_TYPE_LABEL } from "../../config/appConfig";
 import { useAuth } from "../../context/AuthContext";
 import { useSheets } from "../../hooks/useSheets";
+import useStickyTab from "../../hooks/useStickyTab";
 import CategoryDispatchTab from "./CategoryDispatchTab";
 import MmrfDispatchTab from "./MmrfDispatchTab";
 
@@ -23,8 +24,7 @@ export default function DispatchPage() {
   ]);
 
   const sources = useMemo(() => SOURCES.filter((s) => canUseSource(s)), [canUseSource]);
-  const [activeSource, setActiveSource] = useState(sources[0] || "MMRF");
-  const current = sources.includes(activeSource) ? activeSource : sources[0];
+  const [current, setActiveSource] = useStickyTab("dispatch", sources, sources[0] || "MMRF");
 
   return (
     <>

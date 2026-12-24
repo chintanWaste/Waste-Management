@@ -10,6 +10,7 @@ import { SETTING, SOURCE_TYPE_LABEL } from "../../config/appConfig";
 import { useAuth } from "../../context/AuthContext";
 import { useSettings } from "../../context/SettingsContext";
 import { useSheets } from "../../hooks/useSheets";
+import useStickyTab from "../../hooks/useStickyTab";
 import { categoryStock, groupStock, mmrfStock, uncategorised } from "../../utils/stock";
 import { kg, toInputDate } from "../../utils/format";
 import StockTable from "./StockTable";
@@ -37,7 +38,7 @@ export default function StockPage() {
   ]);
 
   const sources = ["BWG", "RRR", "MMRF", "SPECIAL"].filter((s) => canUseSource(s));
-  const [activeSource, setActiveSource] = useState(sources[0] || "BWG");
+  const [activeSource, setActiveSource] = useStickyTab("stock", sources, sources[0] || "BWG");
   const [from, setFrom] = useState(startOfMonth());
   const [to, setTo] = useState(toInputDate(new Date()));
 

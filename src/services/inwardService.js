@@ -12,6 +12,12 @@ import {
 } from "../config/driveSchema";
 import { appendRow, appendRows, deleteRow, readTab, updateRow, uploadFile } from "./sheetsApi";
 
+/**
+ * What a characterisation's BWG column holds when a whole day was
+ * characterised at once, rather than one BWG of it.
+ */
+export const CHARACTERISE_WHOLE_DAY = "ALL";
+
 function requireWrite() {
   if (!isWriteConfigured()) {
     throw new Error(
@@ -152,7 +158,63 @@ export async function saveBwgInward({ collectionDate, area, lines, photo, user }
   }));
 
   await appendRows(INWARD_BWG.tab, rows);
-  return { batchId, count: rows.length };
+
+  // The day's collection is what gets characterised, so every BWG of the entry
+  // is opened for categorisation as soon as it is recorded, instead of waiting
+  // for someone to press Characterise. A failure here must not report the entry
+  // itself as unsaved, so it comes back as a flag for the caller to mention.
+  let characterisations = 0;
+  let characterisationError = "";
+  try {
+    characterisations = await openCharacterisations({ collectionDate, lines, user });
+  } catch (err) {
+    characterisationError = err.message;
+  }
+
+  return { batchId, count: rows.length, characterisations, characterisationError };
+}
+
+/**
+ * Open a Pending characterisation for each BWG of a saved daily entry.
+ *
+ * One row per BWG, filed under that BWG's code, which is what the
+ * characterisation tab works in. A BWG weighed at 0 kg is skipped: it was
+ * visited and collected nothing, so there is no break-up to enter and a
+ * Pending row for it could never be completed.
+ *
+ * Nothing is written for a date already characterised as a whole day, or for a
+ * BWG that already has a record, so submitting a second area of the same day —
+ * or re-saving one — never doubles the day up.
+ */
+async function openCharacterisations({ collectionDate, lines, user }) {
+  const existing = await readTab(BWG_CHARACTERISATION.tab).catch(() => []);
+  const taken = new Set(
+    existing.filter((r) => isLive(r) && r.Collection_Date === collectionDate)
+      .map((r) => r.Vendor_Code)
+  );
+  if (taken.has(CHARACTERISE_WHOLE_DAY)) return 0;
+
+  let counter = Number(nextId(existing, "Characterisation_Id", "BC").slice(2));
+  const now = new Date().toISOString();
+
+  const rows = lines
+    .filter((line) => Number(line.kg) > 0 && !taken.has(line.bwgCode))
+    .map((line) => ({
+      Characterisation_Id: `BC${counter++}`,
+      Collection_Date: collectionDate,
+      Vendor_Code: line.bwgCode,
+      Total_Collected_Kg: line.kg,
+      Number_Of_BWGs: 1,
+      Characterisation_Status: "Pending",
+      Status: "Active",
+      Created_By: user?.id || "",
+      Created_On: now,
+      Updated_By: "", Updated_On: "", Approval_Status: "",
+    }));
+
+  if (!rows.length) return 0;
+  await appendRows(BWG_CHARACTERISATION.tab, rows);
+  return rows.length;
 }
 
 /* ------------------------------------------ 12.7  Special collection entry */

@@ -57,6 +57,49 @@ export default function CategorySheet({ title, subtitle, totalKg, onSubmit, onCa
     return out;
   }, [amounts, grouped, litreToKg]);
 
+  /**
+   * Running subtotals for each material group and each stream, in kg.
+   *
+   * Built from `lines`, which covers the whole master rather than whatever
+   * the search box happens to be showing — narrowing the list on screen must
+   * not change what a group or stream is reported to hold. Litres are already
+   * converted in `lines`, so these add up in the same unit as the footer.
+   */
+  const subtotals = useMemo(() => {
+    const byGroup = {};
+    const byStream = {};
+    for (const line of lines) {
+      const key = `${line.stream}|${line.group}`;
+      byGroup[key] = (byGroup[key] || 0) + line.quantityKg;
+      byStream[line.stream] = (byStream[line.stream] || 0) + line.quantityKg;
+    }
+    return { byGroup, byStream };
+  }, [lines]);
+
+  /**
+   * The same subtotals as a list, for the summary at the foot of the sheet.
+   *
+   * Streams and groups keep the master's order, and only the ones carrying
+   * weight are listed — the summary is there to be read back against the
+   * weighbridge figure, so an empty group would only pad it.
+   */
+  const summary = useMemo(
+    () =>
+      grouped
+        .map((stream) => ({
+          stream: stream.stream,
+          total: subtotals.byStream[stream.stream] || 0,
+          groups: stream.groups
+            .map((g) => ({
+              group: g.group,
+              total: subtotals.byGroup[`${stream.stream}|${g.group}`] || 0,
+            }))
+            .filter((g) => g.total > 0),
+        }))
+        .filter((s) => s.total > 0),
+    [grouped, subtotals]
+  );
+
   const entered = lines.reduce((sum, l) => sum + l.quantityKg, 0);
   const target = Number(totalKg) || 0;
   const remaining = Number((target - entered).toFixed(2));
@@ -116,10 +159,18 @@ export default function CategorySheet({ title, subtitle, totalKg, onSubmit, onCa
         ) : (
           visible.map((stream) => (
             <section key={stream.stream} className="catgroup">
-              <h3 className="catgroup__stream">{stream.stream}</h3>
+              <h3 className="catgroup__stream">
+                <span>{stream.stream}</span>
+                <span className="catgroup__total">
+                  Total {stream.stream.toLowerCase()}:{" "}
+                  <b>{kg(subtotals.byStream[stream.stream] || 0)}</b>
+                </span>
+              </h3>
               {stream.groups.map((group) => (
                 <div key={group.group} className="catgroup__material">
-                  <div className="catgroup__materialname">{group.group}</div>
+                  <div className="catgroup__materialname">
+                    <span>{group.group}</span>
+                  </div>
                   <div className="catgrid">
                     {group.items.map((category) => {
                       const value = amounts[category.id] ?? "";
@@ -147,10 +198,78 @@ export default function CategorySheet({ title, subtitle, totalKg, onSubmit, onCa
                       );
                     })}
                   </div>
+
+                  {/*
+                    Closes the group, under the last row it adds up. Shown
+                    from the start, reading 0.00 kg, so the line the figure
+                    will appear on is already there to look at — a total that
+                    only materialises once something is typed is easy to miss.
+                  */}
+                  <div className="cattotal">
+                    <span>Total {group.group.toLowerCase()}</span>
+                    <b>{kg(subtotals.byGroup[`${stream.stream}|${group.group}`] || 0)}</b>
+                  </div>
                 </div>
               ))}
+
+              {/* …and this closes the stream, after its last group. */}
+              <div className="cattotal cattotal--stream">
+                <span>Total {stream.stream.toLowerCase()}</span>
+                <b>{kg(subtotals.byStream[stream.stream] || 0)}</b>
+              </div>
             </section>
           ))
+        )}
+
+        <div className="cattotal cattotal--grand">
+          <span>Total waste</span>
+          <b>{kg(entered)}</b>
+        </div>
+
+        {/*
+          What has been entered so far, added up a second time where it can be
+          read in one go. Each group and stream closes with its own figure, but
+          those are spread down a long sheet; this is the break-up the
+          supervisor checks against the day's weight before submitting.
+
+          It is built from every line, not the ones on screen, so searching
+          never changes it.
+        */}
+        {summary.length > 0 && (
+          <section className="cattotals">
+            <h3 className="cattotals__head">Total by category</h3>
+            {summary.map((stream) => (
+              <div key={stream.stream} className="cattotals__stream">
+                <div className="cattotals__row cattotals__row--stream">
+                  <span>{stream.stream}</span>
+                  <b>{kg(stream.total)}</b>
+                </div>
+                {stream.groups.map((group) => (
+                  <div key={group.group} className="cattotals__row">
+                    <span>{group.group}</span>
+                    <span>{kg(group.total)}</span>
+                  </div>
+                ))}
+              </div>
+            ))}
+
+            <div className="cattotals__row cattotals__row--grand">
+              <span>Total entered</span>
+              <b>{kg(entered)}</b>
+            </div>
+            <div className="cattotals__row">
+              <span>Collected on this date</span>
+              <span>{kg(target)}</span>
+            </div>
+            <div
+              className={`cattotals__row cattotals__row--grand ${
+                balanced ? "cattotals__row--ok" : "cattotals__row--off"
+              }`}
+            >
+              <span>{balanced ? "Balanced" : remaining > 0 ? "Still to enter" : "Over by"}</span>
+              <b>{balanced ? kg(0) : kg(Math.abs(remaining))}</b>
+            </div>
+          </section>
         )}
       </div>
 

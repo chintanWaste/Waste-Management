@@ -100,8 +100,28 @@ export default function BwgDailyTab() {
         vendorCode: b.vendorCode,
         kg: Number(amounts[b.BWG_Code]) || 0,
       }));
-      await saveBwgInward({ collectionDate, area, lines, user });
-      toast.success(`${area} entry saved`, `${kg(total)} across ${lines.length} BWGs on ${date(collectionDate)}.`);
+      const { characterisations, characterisationError } =
+        await saveBwgInward({ collectionDate, area, lines, user });
+
+      toast.success(
+        `${area} entry saved`,
+        `${kg(total)} across ${lines.length} BWGs on ${date(collectionDate)}.` +
+          (characterisations
+            ? ` ${characterisations} ${characterisations === 1 ? "BWG is" : "BWGs are"} ` +
+              "now waiting on the BWG Characterisation tab."
+            : "")
+      );
+
+      // The collection is saved either way; the categorisation can still be
+      // opened by hand from the characterisation tab, so say so rather than
+      // leaving a silent gap.
+      if (characterisationError) {
+        toast.error(
+          "Characterisations not opened",
+          `${characterisationError} The entry is saved — open each BWG from the ` +
+            "BWG Characterisation tab instead."
+        );
+      }
       setAmounts({});
       reload();
     } catch (err) {

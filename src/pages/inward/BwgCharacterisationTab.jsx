@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { Layers, Pencil } from "lucide-react";
 import Badge from "../../components/common/Badge";
 import Card from "../../components/common/Card";
@@ -13,7 +13,9 @@ import { rowActionsColumn } from "../../components/common/rowActions";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import { useSheets } from "../../hooks/useSheets";
-import { saveCategoryLines, saveCharacterisation } from "../../services/inwardService";
+import {
+  CHARACTERISE_WHOLE_DAY, saveCategoryLines, saveCharacterisation,
+} from "../../services/inwardService";
 import { date, kg, today } from "../../utils/format";
 import { BWG_CHARACTERISATION, isWriteConfigured } from "../../config/driveSchema";
 import CategorySheet from "./CategorySheet";
@@ -21,7 +23,7 @@ import InwardEditDialog from "./InwardEditDialog";
 import { useEntryDelete } from "./useEntryDelete";
 
 /** Stored in the sheet's BWG column when a whole day is characterised at once. */
-const ALL = "ALL";
+const ALL = CHARACTERISE_WHOLE_DAY;
 
 /**
  * BWG characterisation, by BWG, per day.
@@ -43,7 +45,9 @@ export default function BwgCharacterisationTab() {
   const [characterising, setCharacterising] = useState(null);
   const [editing, setEditing] = useState(null);
   const [viewing, setViewing] = useState(null);
-  const [starting, setStarting] = useState(false);
+  // The BWG whose categorisation is being opened, so the one button that was
+  // pressed says so — the form's and the table's share this.
+  const [starting, setStarting] = useState("");
 
   const bwgName = useMemo(
     () => Object.fromEntries(data.bwgs.map((b) => [b.BWG_Code, b.BWG_Name])),
@@ -51,8 +55,10 @@ export default function BwgCharacterisationTab() {
   );
 
   /** How a stored code reads in the table, a title or a toast. */
-  const bwgLabel = (code) =>
-    !code || code === ALL ? "All BWGs" : `${code} — ${bwgName[code] || "Unknown"}`;
+  const bwgLabel = useCallback(
+    (code) => (!code || code === ALL ? "All BWGs" : `${code} — ${bwgName[code] || "Unknown"}`),
+    [bwgName]
+  );
 
   const entryLabel = (row) =>
     `${row.Characterisation_Id} — ${bwgLabel(row.Vendor_Code)} on ${date(row.Collection_Date)}`;
@@ -110,12 +116,32 @@ export default function BwgCharacterisationTab() {
   const selected =
     bwgCode === ALL ? wholeDay : bwgsOnDate.find((b) => b.code === bwgCode) || null;
 
-  const alreadyDone = data.bwgCharacterisation.find(
-    (r) =>
-      r.Collection_Date === collectionDate &&
-      r.Vendor_Code === bwgCode &&
-      String(r.Status || "").toLowerCase() !== "deleted"
-  );
+  /** Live characterisations of the chosen date, by the BWG each covers. */
+  const openOnDate = useMemo(() => {
+    const byBwg = new Map();
+    for (const r of data.bwgCharacterisation) {
+      if (r.Collection_Date !== collectionDate) continue;
+      if (String(r.Status || "").toLowerCase() === "deleted") continue;
+      byBwg.set(r.Vendor_Code, r);
+    }
+    return byBwg;
+  }, [data.bwgCharacterisation, collectionDate]);
+
+  /**
+   * Whether the chosen BWG — or the whole day — is already open for
+   * categorisation, so the button is shut rather than filing a second record
+   * for waste that is already covered.
+   *
+   * Recording a BWG daily entry now opens each of its BWGs by itself, so the
+   * day is accounted for without any "All BWGs" record existing. Rolling it up
+   * into one on top of those would count the same kilos twice.
+   */
+  const everyBwgOpen =
+    bwgsOnDate.some((b) => b.totalKg > 0) &&
+    bwgsOnDate.every((b) => b.totalKg === 0 || openOnDate.has(b.code));
+
+  const alreadyDone =
+    openOnDate.get(bwgCode) || (bwgCode === ALL && everyBwgOpen) || null;
 
   /**
    * Opening a characterisation appends a row, so the button has to be shut
@@ -123,20 +149,39 @@ export default function BwgCharacterisationTab() {
    * straight after a write still answers with the old rows for a few seconds,
    * so a second click would not see the first one and would append again.
    */
-  const open = async () => {
+  const start = async ({ code, totalKg, bwgCount }) => {
     if (starting) return;
-    setStarting(true);
+    setStarting(code);
     try {
       const id = await saveCharacterisation({
-        collectionDate, bwgCode,
-        totalKg: selected.totalKg, bwgCount: selected.bwgs, user,
+        collectionDate, bwgCode: code, totalKg, bwgCount, user,
       });
-      setCharacterising({ id, totalKg: selected.totalKg, bwgCode, collectionDate });
+      setCharacterising({ id, totalKg, bwgCode: code, collectionDate });
     } catch (err) {
-      toast.error("Could not start the characterisation", err.message);
+      toast.error("Could not start the categorisation", err.message);
     } finally {
-      setStarting(false);
+      setStarting("");
     }
+  };
+
+  /**
+   * Open a row's categorisation sheet, filing the record first if the BWG has
+   * none. Collection recorded before characterisations were opened on save has
+   * no record behind it, and a day whose record was deleted has none either,
+   * so the table has to be able to file one rather than sending the user back
+   * up to the form.
+   */
+  const categorise = (row) => {
+    if (row.record) {
+      setCharacterising({
+        id: row.record.Characterisation_Id,
+        totalKg: Number(row.record.Total_Collected_Kg),
+        bwgCode: row.record.Vendor_Code,
+        collectionDate: row.record.Collection_Date,
+      });
+      return;
+    }
+    start({ code: row.BWG_Code, totalKg: row.Collected_Kg, bwgCount: 1 });
   };
 
   const submitCategories = async (lines) => {
@@ -154,15 +199,82 @@ export default function BwgCharacterisationTab() {
     reload();
   };
 
+  /**
+   * One row per BWG collected on the chosen date, carrying whatever has been
+   * categorised for it.
+   *
+   * The table used to list only saved categorisations, so a day whose
+   * collection was recorded but not yet broken down showed nothing at all and
+   * looked as though the data had been lost. The collection is what the day
+   * actually holds, so that is what the table lists; the categorisation is a
+   * status on it.
+   *
+   * Records left over from the vendor-based flow, and whole-day "All BWGs"
+   * records, match no BWG of the day. They are added at the end rather than
+   * dropped, so they stay visible and can still be opened or deleted.
+   */
   const saved = useMemo(() => {
     const done = new Set(
       data.entryCategories.filter((l) => l.Source_Type === "BWG").map((l) => l.Entry_Ref_Id)
     );
-    return data.bwgCharacterisation.map((r) => ({
-      ...r,
-      Characterisation: done.has(r.Characterisation_Id) ? "Done" : "Pending",
-    }));
-  }, [data.bwgCharacterisation, data.entryCategories]);
+
+    const statusOf = (record) => {
+      if (!record) return "Not categorised";
+      return done.has(record.Characterisation_Id) ? "Done" : "Pending";
+    };
+
+    const rows = bwgsOnDate
+      .filter((b) => bwgCode === ALL || b.code === bwgCode)
+      .map((b) => ({
+        id: b.code,
+        Collection_Date: collectionDate,
+        BWG_Code: b.code,
+        BWG: bwgLabel(b.code),
+        Collected_Kg: b.totalKg,
+        Status: statusOf(openOnDate.get(b.code)),
+        record: openOnDate.get(b.code) || null,
+      }));
+
+    const matched = new Set(bwgsOnDate.map((b) => b.code));
+    for (const r of openOnDate.values()) {
+      if (matched.has(r.Vendor_Code)) continue;
+      if (bwgCode !== ALL && r.Vendor_Code !== bwgCode) continue;
+      rows.push({
+        id: r.Characterisation_Id + r.Created_On,
+        Collection_Date: r.Collection_Date,
+        BWG_Code: r.Vendor_Code,
+        BWG: bwgLabel(r.Vendor_Code),
+        Collected_Kg: Number(r.Total_Collected_Kg) || 0,
+        Status: statusOf(r),
+        record: r,
+      });
+    }
+
+    return rows;
+  }, [openOnDate, data.entryCategories, bwgsOnDate, collectionDate, bwgCode, bwgLabel]);
+
+  /**
+   * The View / Edit / Delete buttons, borrowed from the shared column so this
+   * table reads like every other directory.
+   *
+   * They act on the characterisation record, so a BWG that has none yet shows
+   * them disabled rather than empty: there is nothing to view or delete until
+   * its categorisation has been opened from the same row.
+   */
+  const actions = rowActionsColumn({
+    idKey: "Characterisation_Id",
+    canWrite: isWriteConfigured(),
+    busyId: removing,
+    labelFor: (r) => r.Characterisation_Id,
+    rowNotReady: (r) =>
+      r.Characterisation_Id ? "" : "Categorise this BWG first — it has no record yet",
+    onView: setViewing,
+    onEdit: setEditing,
+    // Deleting takes the categorisation and its break-up out of stock and the
+    // certificates built on it, so it is the one action a supervisor cannot
+    // send for approval.
+    onDelete: isAdmin ? setConfirming : undefined,
+  });
 
   if (characterising) {
     return (
@@ -179,7 +291,7 @@ export default function BwgCharacterisationTab() {
   return (
     <>
       <Card
-        title="Characterise a BWG Collection"
+        title="Categorisation a BWG Collection"
         subtitle="Break a day of BWG collection into waste categories"
       >
         <div className="formgrid">
@@ -232,8 +344,12 @@ export default function BwgCharacterisationTab() {
         {alreadyDone && (
           <div style={{ marginTop: 14 }}>
             <Banner tone="info">
-              A characterisation already saved for this BWG and date. Open it from the list
-              below to edit it.
+              {bwgCode === ALL
+                ? "Every BWG collected on this date is already open for categorisation — " +
+                  "recording the daily entry opens them. Use Categories in the list below to " +
+                  "break one down."
+                : "A characterisation already saved for this BWG and date. Open it from the " +
+                  "list below to edit it."}
             </Banner>
           </div>
         )}
@@ -246,7 +362,12 @@ export default function BwgCharacterisationTab() {
         )}
 
         <div className="formactions">
-          <Button onClick={open} disabled={!selected || Boolean(alreadyDone) || starting}>
+          <Button
+            onClick={() =>
+              start({ code: bwgCode, totalKg: selected.totalKg, bwgCount: selected.bwgs })
+            }
+            disabled={!selected || Boolean(alreadyDone) || Boolean(starting)}
+          >
             <Layers size={15} aria-hidden="true" />
             {starting ? "Opening…" : "Characterise"}
           </Button>
@@ -254,56 +375,54 @@ export default function BwgCharacterisationTab() {
       </Card>
 
       <div style={{ marginTop: 16 }}>
-        <Card title="Characterisations" flush>
+        <Card
+          title="BWG Collection on This Date"
+          subtitle={`${date(collectionDate)} \u00b7 ${bwgLabel(bwgCode)}`}
+          flush
+        >
           <DataTable
             rows={saved} loading={loading} error={error} onRetry={reload}
-            exportName="BWG_Characterisation" emptyText="No characterisations yet"
+            exportName="BWG_Categorisation"
+            emptyText={`No BWG collection recorded for ${date(collectionDate)}`}
             columns={[
               { key: "Collection_Date", header: "Date", render: (r) => date(r.Collection_Date) },
+              { key: "BWG", header: "BWG" },
               {
-                key: "Vendor_Code", header: "BWG",
-                render: (r) => bwgLabel(r.Vendor_Code),
+                key: "Collected_Kg", header: "Collected", align: "right",
+                render: (r) => kg(r.Collected_Kg),
               },
-              { key: "Number_Of_BWGs", header: "BWGs", align: "right" },
-              { key: "Total_Collected_Kg", header: "Total", align: "right", render: (r) => kg(r.Total_Collected_Kg) },
-              { key: "Characterisation", header: "Status", render: (r) => <Badge>{r.Characterisation}</Badge> },
+              { key: "Status", header: "Status", render: (r) => <Badge>{r.Status}</Badge> },
               {
                 key: "categorise", header: "", sortable: false, align: "center",
                 exportValue: () => "",
                 render: (r) => (
                   <div className="u-row" style={{ gap: 4, justifyContent: "center" }}>
-                    {r.Characterisation === "Pending" && (
+                    {r.Status !== "Done" && (
                       <button
                         type="button"
                         className="btn btn--ghost btn--sm"
-                        onClick={() =>
-                          setCharacterising({
-                            id: r.Characterisation_Id,
-                            totalKg: Number(r.Total_Collected_Kg),
-                            bwgCode: r.Vendor_Code,
-                            collectionDate: r.Collection_Date,
-                          })
+                        onClick={() => categorise(r)}
+                        disabled={Boolean(starting) || r.Collected_Kg <= 0}
+                        title={
+                          r.Collected_Kg <= 0
+                            ? "Nothing was collected from this BWG on this date"
+                            : `Categorise ${r.BWG}`
                         }
                       >
                         <Layers size={13} aria-hidden="true" />
-                        Categories
+                        {starting === r.BWG_Code ? "Opening…" : "Categorise"}
                       </button>
                     )}
                   </div>
                 ),
               },
-              rowActionsColumn({
-                idKey: "Characterisation_Id",
-                canWrite: isWriteConfigured(),
-                busyId: removing,
-                labelFor: (r) => r.Characterisation_Id,
-                onView: setViewing,
-                onEdit: setEditing,
-                // Deleting takes the characterisation and its break-up out of
-                // stock and the certificates built on it, so it is the one
-                // action a supervisor cannot send for approval.
-                onDelete: isAdmin ? setConfirming : undefined,
-              }),
+              {
+                // The buttons work on the characterisation record; a row
+                // without one passes itself instead, which carries no
+                // Characterisation_Id and so comes out disabled.
+                ...actions,
+                render: (r) => actions.render(r.record || r),
+              },
             ]}
           />
         </Card>

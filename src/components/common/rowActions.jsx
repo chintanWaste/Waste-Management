@@ -22,6 +22,12 @@ export const isDeletedRow = (row) =>
  * `canWrite` false (saving not configured) leaves Edit and Delete visible but
  * disabled, with a tooltip saying why, rather than hiding them and making the
  * table look different depending on configuration.
+ *
+ * `rowNotReady` does the same for one row at a time: return why that row has
+ * nothing to act on yet and all three buttons are shown disabled, carrying the
+ * reason as their tooltip. A table that lists rows before they have a record —
+ * BWG collection waiting to be categorised — keeps one shape that way, instead
+ * of swapping the column for a note.
  */
 export function rowActionsColumn({
   onView,
@@ -32,6 +38,7 @@ export function rowActionsColumn({
   idKey = "",
   header = "Actions",
   disabledReason = "Saving is not connected",
+  rowNotReady = () => "",
   labelFor = (row) => (idKey ? row[idKey] : "") || "this record",
 }) {
   return {
@@ -44,6 +51,7 @@ export function rowActionsColumn({
       const deleted = isDeletedRow(row);
       const busy = busyId && idKey && String(row[idKey]) === String(busyId);
       const label = labelFor(row);
+      const notReady = rowNotReady(row);
 
       return (
         <div className="u-row" style={{ gap: 4, justifyContent: "center" }}>
@@ -52,7 +60,8 @@ export function rowActionsColumn({
               type="button"
               className="btn btn--ghost btn--sm"
               onClick={() => onView(row)}
-              title={`View ${label}`}
+              disabled={Boolean(notReady)}
+              title={notReady || `View ${label}`}
             >
               <Eye size={13} aria-hidden="true" />
               View
@@ -64,8 +73,8 @@ export function rowActionsColumn({
               type="button"
               className="btn btn--ghost btn--sm"
               onClick={() => onEdit(row)}
-              disabled={!canWrite || busy}
-              title={canWrite ? `Edit ${label}` : disabledReason}
+              disabled={!canWrite || busy || Boolean(notReady)}
+              title={notReady || (canWrite ? `Edit ${label}` : disabledReason)}
             >
               <Pencil size={13} aria-hidden="true" />
               Edit
@@ -77,8 +86,8 @@ export function rowActionsColumn({
               type="button"
               className="btn btn--ghost btn--sm"
               onClick={() => onDelete(row)}
-              disabled={!canWrite || busy}
-              title={canWrite ? `Delete ${label}` : disabledReason}
+              disabled={!canWrite || busy || Boolean(notReady)}
+              title={notReady || (canWrite ? `Delete ${label}` : disabledReason)}
             >
               <Trash2 size={13} aria-hidden="true" />
               {busy ? "Deleting…" : "Delete"}

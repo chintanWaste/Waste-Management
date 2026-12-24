@@ -289,7 +289,7 @@ export const TABS = {
   },
 
   bwgCharacterisation: {
-    tab: "BWG_Characterisation", idColumn: "Characterisation_Id",
+    tab: "BWG_Categorisation", idColumn: "Characterisation_Id",
     columns: [
       "Characterisation_Id", "Collection_Date", "Vendor_Code",
       "Total_Collected_Kg", "Number_Of_BWGs", "Characterisation_Status",

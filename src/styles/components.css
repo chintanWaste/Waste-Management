@@ -262,14 +262,94 @@
   text-transform: uppercase; letter-spacing: 0.07em;
   color: var(--c-brand-700);
   border-bottom: 1px solid var(--c-brand-100);
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
 }
 .catgroup__material { margin-top: 12px; }
 .catgroup__materialname {
   font-size: 12.5px; font-weight: 650; color: var(--c-muted);
   margin-bottom: 8px;
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
 }
 
-.catgrid { display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
+/* Running subtotal on a stream or material-group heading. */
+.catgroup__total {
+  font-size: 11.5px; font-weight: 600;
+  letter-spacing: 0; text-transform: none;
+  color: var(--c-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.catgroup__total b { color: var(--c-brand-700); font-weight: 700; }
+
+/*
+ * Running totals that close each material group, each stream, and the sheet.
+ * They sit under the rows they add up, which is where the eye already is
+ * after typing the last figure in a group.
+ */
+.cattotal {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: 16px;
+  margin-top: 6px;
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  background: var(--c-surface-2);
+  font-size: 12.5px; color: var(--c-muted);
+  font-variant-numeric: tabular-nums;
+}
+.cattotal b { color: var(--c-brand-700); font-weight: 700; }
+
+.cattotal--stream {
+  margin-top: 10px;
+  background: var(--c-brand-100);
+  color: var(--c-brand-700); font-weight: 650;
+  text-transform: uppercase; letter-spacing: 0.04em; font-size: 12px;
+}
+
+.cattotal--grand {
+  margin-top: 18px;
+  background: var(--c-brand-700);
+  color: #fff; font-weight: 700; font-size: 13.5px;
+  text-transform: uppercase; letter-spacing: 0.04em;
+}
+.cattotal--grand b { color: #fff; }
+
+/* The break-up read back at the foot of the category sheet. */
+.cattotals {
+  margin: 22px 0 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--r-sm);
+  background: var(--c-surface);
+  max-width: 460px;
+}
+.cattotals__head {
+  margin: 0 0 8px;
+  font-size: 12px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.07em;
+  color: var(--c-brand-700);
+}
+.cattotals__stream + .cattotals__stream { margin-top: 8px; }
+.cattotals__row {
+  display: flex; justify-content: space-between; gap: 16px;
+  padding: 3px 0;
+  font-size: 12.5px; color: var(--c-muted);
+  font-variant-numeric: tabular-nums;
+}
+.cattotals__row--stream {
+  color: var(--c-body); font-weight: 650;
+  text-transform: uppercase; letter-spacing: 0.04em; font-size: 12px;
+  border-bottom: 1px solid var(--c-line);
+}
+.cattotals__row--grand {
+  margin-top: 6px; padding-top: 6px;
+  border-top: 1px solid var(--c-line);
+  color: var(--c-body); font-size: 13px;
+}
+.cattotals__row--ok { color: var(--c-ok); }
+.cattotals__row--off { color: var(--c-danger); }
+
+/* One category per row: the name runs along the line, the box sits at the end. */
+.catgrid { display: grid; gap: 6px; grid-template-columns: 1fr; }
 
 .catrow {
   display: grid;

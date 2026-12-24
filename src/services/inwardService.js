@@ -44,7 +44,7 @@ export async function saveMmrfInward({ collectionDate, area, lines, user }) {
   );
   if (clash) {
     throw new Error(
-      `An entry already exists for ${area} on ${collectionDate}. Open it to edit instead.`
+      `An entry already saved for ${area} on ${collectionDate}. Open it to edit instead.`
     );
   }
 
@@ -124,7 +124,7 @@ export async function saveBwgInward({ collectionDate, area, lines, photo, user }
   );
   if (clash) {
     throw new Error(
-      `An entry already exists for ${area} on ${collectionDate}. Open it to edit instead.`
+      `An entry already saved for ${area} on ${collectionDate}. Open it to edit instead.`
     );
   }
 
@@ -189,14 +189,18 @@ export async function saveSpecialInward({ values, photos, user }) {
   return entryCode;
 }
 
-/* ------------------------------- 12.6  BWG characterisation, per vendor/day */
+/* ---------------------------------- 12.6  BWG characterisation, per BWG/day */
 
-export async function saveCharacterisation({ collectionDate, vendorCode, totalKg, bwgCount, user }) {
+/**
+ * Vendor_Code is the sheet column the characterisation is filed under; it now
+ * holds the BWG code, or "ALL" when the whole day was characterised at once.
+ */
+export async function saveCharacterisation({ collectionDate, bwgCode, totalKg, bwgCount, user }) {
   requireWrite();
   const existing = await readTab(BWG_CHARACTERISATION.tab).catch(() => []);
 
   const clash = existing.find(
-    (r) => isLive(r) && r.Collection_Date === collectionDate && r.Vendor_Code === vendorCode
+    (r) => isLive(r) && r.Collection_Date === collectionDate && r.Vendor_Code === bwgCode
   );
   if (clash) return clash.Characterisation_Id;
 
@@ -205,7 +209,7 @@ export async function saveCharacterisation({ collectionDate, vendorCode, totalKg
   await appendRow(BWG_CHARACTERISATION.tab, {
     Characterisation_Id: id,
     Collection_Date: collectionDate,
-    Vendor_Code: vendorCode,
+    Vendor_Code: bwgCode,
     Total_Collected_Kg: totalKg,
     Number_Of_BWGs: bwgCount,
     Characterisation_Status: "Pending",

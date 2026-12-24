@@ -5,7 +5,7 @@ import Card from "../../components/common/Card";
 import ConfirmDialog from "../../components/common/ConfirmDialog";
 import DataTable from "../../components/common/DataTable";
 import { SelectInput } from "../../components/common/Field";
-import { Banner, EmptyState } from "../../components/common/States";
+import { Banner } from "../../components/common/States";
 import Button from "../../components/common/Button";
 import Modal from "../../components/common/Modal";
 import RecordDetails from "../../components/common/RecordDetails";
@@ -20,29 +20,41 @@ import CategorySheet from "./CategorySheet";
 import InwardEditDialog from "./InwardEditDialog";
 import { useEntryDelete } from "./useEntryDelete";
 
+/** Stored in the sheet's BWG column when a whole day is characterised at once. */
+const ALL = "ALL";
+
 /**
- * Section 12.6 — BWG characterisation, by vendor, per day.
+ * BWG characterisation, by BWG, per day.
  *
- * The total is the sum of every BWG daily figure for that date whose BWG was
- * linked to this vendor, across all areas. "Characterise" only opens once every
- * area where the vendor has linked BWGs has been submitted, so the total is
- * complete. Categories are recorded per vendor per day, never per BWG.
+ * The picker defaults to "All BWGs", so the total and the BWG count are filled
+ * in for the whole day as soon as a date is chosen; picking one BWG narrows
+ * them to that BWG. Which BWG a characterisation covers is written to the
+ * sheet's Vendor_Code column, which is what that column now holds.
  */
 export default function BwgCharacterisationTab() {
   const { user, isAdmin } = useAuth();
   const toast = useToast();
   const { data, loading, error, reload } = useSheets([
-    "vendors", "inwardBwg", "bwgCharacterisation", "entryCategories",
+    "bwgs", "inwardBwg", "bwgCharacterisation", "entryCategories",
   ]);
 
   const [collectionDate, setCollectionDate] = useState(today());
-  const [vendorCode, setVendorCode] = useState("");
+  const [bwgCode, setBwgCode] = useState(ALL);
   const [characterising, setCharacterising] = useState(null);
   const [editing, setEditing] = useState(null);
   const [viewing, setViewing] = useState(null);
 
+  const bwgName = useMemo(
+    () => Object.fromEntries(data.bwgs.map((b) => [b.BWG_Code, b.BWG_Name])),
+    [data.bwgs]
+  );
+
+  /** How a stored code reads in the table, a title or a toast. */
+  const bwgLabel = (code) =>
+    !code || code === ALL ? "All BWGs" : `${code} — ${bwgName[code] || "Unknown"}`;
+
   const entryLabel = (row) =>
-    `${row.Characterisation_Id} — ${row.Vendor_Code} on ${date(row.Collection_Date)}`;
+    `${row.Characterisation_Id} — ${bwgLabel(row.Vendor_Code)} on ${date(row.Collection_Date)}`;
 
   const { confirming, setConfirming, removing, confirmDelete } = useEntryDelete({
     tab: BWG_CHARACTERISATION,
@@ -50,48 +62,59 @@ export default function BwgCharacterisationTab() {
     onDone: reload,
   });
 
-  const vendorName = useMemo(
-    () => Object.fromEntries(data.vendors.map((v) => [v.Vendor_Code, v.Vendor_Name])),
-    [data.vendors]
-  );
-
   const liveRows = useMemo(
     () => data.inwardBwg.filter((r) => String(r.Status || "").toLowerCase() !== "deleted"),
     [data.inwardBwg]
   );
 
-  /** Vendors that had BWG collection on the chosen date. */
-  const vendorsOnDate = useMemo(() => {
+  /** BWGs that had collection on the chosen date, each with its own total. */
+  const bwgsOnDate = useMemo(() => {
     const totals = new Map();
     for (const row of liveRows) {
-      if (row.Collection_Date !== collectionDate || !row.Vendor_Code) continue;
-      if (!totals.has(row.Vendor_Code)) {
-        totals.set(row.Vendor_Code, { code: row.Vendor_Code, totalKg: 0, bwgs: 0, areas: new Set() });
+      if (row.Collection_Date !== collectionDate || !row.BWG_Code) continue;
+      if (!totals.has(row.BWG_Code)) {
+        totals.set(row.BWG_Code, { code: row.BWG_Code, totalKg: 0, bwgs: 1, areas: new Set() });
       }
-      const entry = totals.get(row.Vendor_Code);
+      const entry = totals.get(row.BWG_Code);
       entry.totalKg += Number(row.Waste_Collected_Kg) || 0;
-      entry.bwgs += 1;
       entry.areas.add(row.Area);
     }
     return [...totals.values()];
   }, [liveRows, collectionDate]);
 
-  const selected = vendorsOnDate.find((v) => v.code === vendorCode) || null;
+  /**
+   * "All BWGs" rolls the day up into one figure; Number of BWGs then counts the
+   * distinct BWGs behind it, not the daily rows.
+   */
+  const wholeDay = useMemo(() => {
+    if (!bwgsOnDate.length) return null;
+    const areas = new Set();
+    for (const b of bwgsOnDate) for (const a of b.areas) areas.add(a);
+    return {
+      code: ALL,
+      totalKg: bwgsOnDate.reduce((sum, b) => sum + b.totalKg, 0),
+      bwgs: bwgsOnDate.length,
+      areas,
+    };
+  }, [bwgsOnDate]);
+
+  const selected =
+    bwgCode === ALL ? wholeDay : bwgsOnDate.find((b) => b.code === bwgCode) || null;
 
   const alreadyDone = data.bwgCharacterisation.find(
     (r) =>
       r.Collection_Date === collectionDate &&
-      r.Vendor_Code === vendorCode &&
+      r.Vendor_Code === bwgCode &&
       String(r.Status || "").toLowerCase() !== "deleted"
   );
 
   const open = async () => {
     try {
       const id = await saveCharacterisation({
-        collectionDate, vendorCode,
+        collectionDate, bwgCode,
         totalKg: selected.totalKg, bwgCount: selected.bwgs, user,
       });
-      setCharacterising({ id, totalKg: selected.totalKg, vendorCode, collectionDate });
+      setCharacterising({ id, totalKg: selected.totalKg, bwgCode, collectionDate });
     } catch (err) {
       toast.error("Could not start the characterisation", err.message);
     }
@@ -106,7 +129,7 @@ export default function BwgCharacterisationTab() {
     });
     toast.success(
       "Characterisation submitted",
-      `${characterising.vendorCode} on ${date(characterising.collectionDate)} is now categorised.`
+      `${bwgLabel(characterising.bwgCode)} on ${date(characterising.collectionDate)} is now categorised.`
     );
     setCharacterising(null);
     reload();
@@ -126,7 +149,7 @@ export default function BwgCharacterisationTab() {
     return (
       <CategorySheet
         title="Categories of Waste"
-        subtitle={`${characterising.vendorCode} — ${vendorName[characterising.vendorCode] || ""} · ${date(characterising.collectionDate)} · total ${kg(characterising.totalKg)}`}
+        subtitle={`${bwgLabel(characterising.bwgCode)} · ${date(characterising.collectionDate)} · total ${kg(characterising.totalKg)}`}
         totalKg={characterising.totalKg}
         onSubmit={submitCategories}
         onCancel={() => setCharacterising(null)}
@@ -137,8 +160,8 @@ export default function BwgCharacterisationTab() {
   return (
     <>
       <Card
-        title="Characterise a Vendor's BWG Collection"
-        subtitle="Break one vendor's whole day of BWG collection into waste categories"
+        title="Characterise a BWG Collection"
+        subtitle="Break a day of BWG collection into waste categories"
       >
         <div className="formgrid">
           <div className="field">
@@ -146,22 +169,25 @@ export default function BwgCharacterisationTab() {
             <input
               type="date" className="input" max={today()}
               value={collectionDate}
-              onChange={(e) => { setCollectionDate(e.target.value); setVendorCode(""); }}
+              onChange={(e) => { setCollectionDate(e.target.value); setBwgCode(ALL); }}
             />
           </div>
 
           <SelectInput
-            label="Vendor" required value={vendorCode}
-            onChange={(e) => setVendorCode(e.target.value)}
-            options={vendorsOnDate.map((v) => ({
-              value: v.code, label: `${v.code} — ${vendorName[v.code] || "Unknown"}`,
-            }))}
-            placeholder={vendorsOnDate.length ? "Choose a vendor…" : "No vendor collected that day"}
-            hint="Only vendors with BWG collection on this date"
+            label="BWG" required value={bwgCode}
+            onChange={(e) => setBwgCode(e.target.value)}
+            options={[
+              { value: ALL, label: "All BWGs" },
+              ...bwgsOnDate.map((b) => ({
+                value: b.code, label: `${b.code} — ${bwgName[b.code] || "Unknown"}`,
+              })),
+            ]}
+            placeholder={bwgsOnDate.length ? "Choose a BWG…" : "No BWG collected that day"}
+            hint="Only BWGs with collection on this date"
           />
 
           <div className="field">
-            <label className="field__label">Total collected by vendor</label>
+            <label className="field__label">Total collected</label>
             <input className="input" value={selected ? kg(selected.totalKg) : "—"} disabled />
             <span className="field__hint">Sum across all areas, calculated automatically</span>
           </div>
@@ -175,7 +201,7 @@ export default function BwgCharacterisationTab() {
           </div>
         </div>
 
-        {vendorsOnDate.length === 0 && (
+        {bwgsOnDate.length === 0 && (
           <div style={{ marginTop: 14 }}>
             <Banner tone="warn">
               No BWG daily entry has been submitted for {date(collectionDate)}. Record the day's
@@ -187,7 +213,7 @@ export default function BwgCharacterisationTab() {
         {alreadyDone && (
           <div style={{ marginTop: 14 }}>
             <Banner tone="info">
-              A characterisation already exists for this vendor and date. Open it from the list
+              A characterisation already saved for this BWG and date. Open it from the list
               below to edit it.
             </Banner>
           </div>
@@ -195,8 +221,8 @@ export default function BwgCharacterisationTab() {
 
         {selected && !alreadyDone && (
           <Banner tone="info" >
-            Make sure every area where {selected.code} has linked BWGs has been submitted for
-            {" "}{date(collectionDate)} — the total above must be the vendor's complete day.
+            Make sure every area's BWG daily collection for {date(collectionDate)} has been
+            submitted — the total above is calculated from those entries.
           </Banner>
         )}
 
@@ -216,8 +242,8 @@ export default function BwgCharacterisationTab() {
             columns={[
               { key: "Collection_Date", header: "Date", render: (r) => date(r.Collection_Date) },
               {
-                key: "Vendor_Code", header: "Vendor",
-                render: (r) => `${r.Vendor_Code} — ${vendorName[r.Vendor_Code] || "Unknown"}`,
+                key: "Vendor_Code", header: "BWG",
+                render: (r) => bwgLabel(r.Vendor_Code),
               },
               { key: "Number_Of_BWGs", header: "BWGs", align: "right" },
               { key: "Total_Collected_Kg", header: "Total", align: "right", render: (r) => kg(r.Total_Collected_Kg) },
@@ -235,7 +261,7 @@ export default function BwgCharacterisationTab() {
                           setCharacterising({
                             id: r.Characterisation_Id,
                             totalKg: Number(r.Total_Collected_Kg),
-                            vendorCode: r.Vendor_Code,
+                            bwgCode: r.Vendor_Code,
                             collectionDate: r.Collection_Date,
                           })
                         }
@@ -268,7 +294,7 @@ export default function BwgCharacterisationTab() {
         open={Boolean(viewing)}
         title={viewing?.Characterisation_Id || ""}
         subtitle={
-          viewing ? `${viewing.Vendor_Code} on ${date(viewing.Collection_Date)}` : ""
+          viewing ? `${bwgLabel(viewing.Vendor_Code)} on ${date(viewing.Collection_Date)}` : ""
         }
         onClose={() => setViewing(null)}
       >
@@ -314,7 +340,7 @@ export default function BwgCharacterisationTab() {
           tab={BWG_CHARACTERISATION}
           row={editing}
           quantityField="Total_Collected_Kg"
-          label={`${editing.Vendor_Code} on ${date(editing.Collection_Date)}`}
+          label={`${bwgLabel(editing.Vendor_Code)} on ${date(editing.Collection_Date)}`}
           categorised
           onSaved={() => { setEditing(null); reload(); }}
           onClose={() => setEditing(null)}

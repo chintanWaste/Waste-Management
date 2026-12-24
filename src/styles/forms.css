@@ -31,6 +31,13 @@
 /* Fixed size: a dragged corner leaves the form grid misaligned. */
 .textarea { min-height: 84px; resize: none; }
 
+/* Sits inline next to text, as the rows-per-page picker under a table does. */
+.input--sm {
+  width: auto;
+  padding: 4px 8px;
+  font-size: 12.5px;
+}
+
 .input--error, .select--error { border-color: var(--c-danger); }
 .input--error:focus { box-shadow: 0 0 0 3px rgba(194, 59, 59, 0.15); }
 

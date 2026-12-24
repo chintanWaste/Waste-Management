@@ -43,6 +43,7 @@ export default function BwgCharacterisationTab() {
   const [characterising, setCharacterising] = useState(null);
   const [editing, setEditing] = useState(null);
   const [viewing, setViewing] = useState(null);
+  const [starting, setStarting] = useState(false);
 
   const bwgName = useMemo(
     () => Object.fromEntries(data.bwgs.map((b) => [b.BWG_Code, b.BWG_Name])),
@@ -67,7 +68,14 @@ export default function BwgCharacterisationTab() {
     [data.inwardBwg]
   );
 
-  /** BWGs that had collection on the chosen date, each with its own total. */
+  /**
+   * BWGs that had collection on the chosen date, each with its own total.
+   *
+   * A BWG left at 0 kg was visited and weighed nothing, so it is not counted as
+   * a BWG contributing to the day: seven rows with one of them empty is six
+   * BWGs. It stays in the dropdown, so its zero can still be characterised on
+   * its own if that is ever wanted.
+   */
   const bwgsOnDate = useMemo(() => {
     const totals = new Map();
     for (const row of liveRows) {
@@ -79,6 +87,7 @@ export default function BwgCharacterisationTab() {
       entry.totalKg += Number(row.Waste_Collected_Kg) || 0;
       entry.areas.add(row.Area);
     }
+    for (const entry of totals.values()) entry.bwgs = entry.totalKg > 0 ? 1 : 0;
     return [...totals.values()];
   }, [liveRows, collectionDate]);
 
@@ -93,7 +102,7 @@ export default function BwgCharacterisationTab() {
     return {
       code: ALL,
       totalKg: bwgsOnDate.reduce((sum, b) => sum + b.totalKg, 0),
-      bwgs: bwgsOnDate.length,
+      bwgs: bwgsOnDate.filter((b) => b.totalKg > 0).length,
       areas,
     };
   }, [bwgsOnDate]);
@@ -108,7 +117,15 @@ export default function BwgCharacterisationTab() {
       String(r.Status || "").toLowerCase() !== "deleted"
   );
 
+  /**
+   * Opening a characterisation appends a row, so the button has to be shut
+   * while that is in flight. The duplicate check reads the sheet, and a read
+   * straight after a write still answers with the old rows for a few seconds,
+   * so a second click would not see the first one and would append again.
+   */
   const open = async () => {
+    if (starting) return;
+    setStarting(true);
     try {
       const id = await saveCharacterisation({
         collectionDate, bwgCode,
@@ -117,6 +134,8 @@ export default function BwgCharacterisationTab() {
       setCharacterising({ id, totalKg: selected.totalKg, bwgCode, collectionDate });
     } catch (err) {
       toast.error("Could not start the characterisation", err.message);
+    } finally {
+      setStarting(false);
     }
   };
 
@@ -227,9 +246,9 @@ export default function BwgCharacterisationTab() {
         )}
 
         <div className="formactions">
-          <Button onClick={open} disabled={!selected || Boolean(alreadyDone)}>
+          <Button onClick={open} disabled={!selected || Boolean(alreadyDone) || starting}>
             <Layers size={15} aria-hidden="true" />
-            Characterise
+            {starting ? "Opening…" : "Characterise"}
           </Button>
         </div>
       </Card>

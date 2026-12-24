@@ -9,7 +9,7 @@
  * comes from the daily vendor characterisation, pooled across all vendors.
  */
 
-import { parseDate } from "./format";
+import { parseDate, toInputDate } from "./format";
 
 const num = (value) => {
   const n = Number(value);
@@ -136,6 +136,58 @@ export function uncategorised({ sourceType, inwardRows, amountColumn, idColumn, 
     if (!live(row)) continue;
     if (categorised.has(row[idColumn])) continue;
     const kg = num(row[amountColumn]);
+    if (before(row.Collection_Date, from)) opening += kg;
+    if (within(row.Collection_Date, from, to)) collected += kg;
+  }
+
+  return { opening, collected, dispatched: 0, closing: opening + collected };
+}
+
+/**
+ * What a BWG characterisation's Vendor_Code holds when a whole day was
+ * characterised at once rather than one BWG of it. Spelled out here rather
+ * than imported, so this file stays free of the write services.
+ */
+const WHOLE_DAY = "ALL";
+
+/**
+ * BWG inward that is not yet broken into categories.
+ *
+ * The day's collection is the BWG daily entry, not the characterisation
+ * record: a BWG that was collected from but never opened for categorisation
+ * has no record at all, so measuring the uncategorised figure against the
+ * characterisation tab left that collection out of stock altogether — a day
+ * of 270 kg showed as 90 because only three of its BWGs had a record.
+ *
+ * A daily row drops out of this figure once its own BWG — or the whole day,
+ * when it was characterised as one — has category lines against it, because
+ * those kilos are then counted by category instead.
+ */
+export function bwgUncategorised({ inwardBwg, bwgCharacterisation, entryCategories, from, to }) {
+  const withLines = new Set(
+    entryCategories.filter((l) => l.Source_Type === "BWG").map((l) => String(l.Entry_Ref_Id))
+  );
+
+  // Dates are keyed through parseDate: the two tabs are read as separate CSVs
+  // and the same day can come back written differently in each.
+  const key = (date, code) => `${toInputDate(date)}|${code}`;
+
+  const categorised = new Set();
+  for (const row of bwgCharacterisation) {
+    if (!live(row) || !parseDate(row.Collection_Date)) continue;
+    if (!withLines.has(String(row.Characterisation_Id))) continue;
+    categorised.add(key(row.Collection_Date, row.Vendor_Code));
+  }
+
+  let opening = 0;
+  let collected = 0;
+
+  for (const row of inwardBwg) {
+    if (!live(row) || !row.BWG_Code || !parseDate(row.Collection_Date)) continue;
+    if (categorised.has(key(row.Collection_Date, row.BWG_Code))) continue;
+    if (categorised.has(key(row.Collection_Date, WHOLE_DAY))) continue;
+
+    const kg = num(row.Waste_Collected_Kg);
     if (before(row.Collection_Date, from)) opening += kg;
     if (within(row.Collection_Date, from, to)) collected += kg;
   }

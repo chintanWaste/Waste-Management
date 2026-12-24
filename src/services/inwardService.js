@@ -300,6 +300,42 @@ export const SOURCE_TYPE_FOR_TAB = {
 };
 
 /**
+ * Where each source keeps its "has this been categorised yet" column.
+ *
+ * The record is filed Pending and nothing ever moved it on, so the sheet, the
+ * record's own details and the reports built on that column read Pending
+ * forever — even for an entry whose break-up was entered long ago. Saving or
+ * dropping the lines now moves the column with them.
+ */
+const CATEGORISED_COLUMN = {
+  RRR: { tab: INWARD_RRR, column: "Categorisation_Status" },
+  SPECIAL: { tab: INWARD_SPECIAL, column: "Categorisation_Status" },
+  BWG: { tab: BWG_CHARACTERISATION, column: "Characterisation_Status" },
+};
+
+/**
+ * Mark one entry categorised, or back to pending, on its own tab.
+ *
+ * The lines are what stock and the screens actually count, so a failure here
+ * must not fail the save: the break-up is already written and this column is
+ * only a label on it.
+ */
+async function markCategorised({ sourceType, entryRefId, done, user }) {
+  const target = CATEGORISED_COLUMN[sourceType];
+  if (!target || !entryRefId) return;
+
+  try {
+    await updateRow(target.tab.tab, target.tab.idColumn, entryRefId, {
+      [target.column]: done ? "Done" : "Pending",
+      Updated_By: user?.id || "",
+      Updated_On: new Date().toISOString(),
+    });
+  } catch {
+    /* The break-up is saved; the column catches up on the next edit. */
+  }
+}
+
+/**
  * The Apps Script removes the row outright; an older deployment only marked
  * it Deleted and still answered ok, which looks like a delete until the next
  * refresh brings the row back. Say what actually happened instead.
@@ -331,6 +367,7 @@ async function removeCategoryLines({ sourceType, entryRefId, user }) {
       user: user?.id || "",
     });
   }
+  if (mine.length) await markCategorised({ sourceType, entryRefId, done: false, user });
   return mine.length;
 }
 
@@ -443,6 +480,7 @@ export async function saveCategoryLines({ sourceType, entryRefId, collectionDate
     }));
 
   await appendRows(ENTRY_CATEGORIES.tab, rows);
+  await markCategorised({ sourceType, entryRefId, done: rows.length > 0, user });
   return rows.length;
 }
 

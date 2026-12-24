@@ -36,7 +36,19 @@ export async function readTab(tabName, { force = false } = {}) {
   const cached = cache.get(tabName);
   if (!force && fresh(cached)) return cached.rows;
 
-  const res = await fetch(sheetCsvUrl(tabName), { redirect: "follow" });
+  /*
+   * A forced read is the one straight after a write, and both Google's CSV
+   * endpoint and the browser cache answer the same URL with the copy they
+   * already have — which is the rows as they were before the write. The entry
+   * then comes back looking unsaved, or a status still Pending, until some
+   * later refresh happens to miss the cache. A one-off query value and
+   * no-store make it a request neither of them can answer from a cache.
+   */
+  const url = force ? `${sheetCsvUrl(tabName)}&_=${Date.now()}` : sheetCsvUrl(tabName);
+  const res = await fetch(url, {
+    redirect: "follow",
+    cache: force ? "no-store" : "default",
+  });
   if (!res.ok) {
     throw new Error(`Could not read the "${tabName}" tab (HTTP ${res.status}).`);
   }

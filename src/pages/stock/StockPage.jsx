@@ -11,13 +11,20 @@ import { useAuth } from "../../context/AuthContext";
 import { useSettings } from "../../context/SettingsContext";
 import { useSheets } from "../../hooks/useSheets";
 import useStickyTab from "../../hooks/useStickyTab";
-import { categoryStock, groupStock, mmrfStock, uncategorised } from "../../utils/stock";
+import {
+  bwgUncategorised, categoryStock, groupStock, mmrfStock, uncategorised,
+} from "../../utils/stock";
 import { kg, toInputDate } from "../../utils/format";
 import StockTable from "./StockTable";
 
-/** Which inward tab feeds each categorised source. */
+/**
+ * Which inward tab feeds each categorised source.
+ *
+ * BWG is missing on purpose: its collection is the BWG daily entry, and a BWG
+ * with no characterisation record yet has no row on the characterisation tab
+ * at all, so it is counted on its own by bwgUncategorised instead.
+ */
 const SOURCE_INWARD = {
-  BWG: { key: "bwgCharacterisation", amount: "Total_Collected_Kg", id: "Characterisation_Id" },
   RRR: { key: "inwardRrr", amount: "Total_Waste_Collected_Kg", id: "Entry_Id" },
   SPECIAL: { key: "inwardSpecial", amount: "Total_Waste_Collected_Kg", id: "Entry_Code" },
 };
@@ -34,7 +41,8 @@ export default function StockPage() {
 
   const { data, loading, error, reload } = useSheets([
     "entryCategories", "dispatch", "dispatchLines",
-    "inwardMmrf", "inwardRrr", "inwardSpecial", "bwgCharacterisation", "mmrfs",
+    "inwardMmrf", "inwardRrr", "inwardSpecial", "inwardBwg", "bwgCharacterisation",
+    "mmrfs",
   ]);
 
   const sources = ["BWG", "RRR", "MMRF", "SPECIAL"].filter((s) => canUseSource(s));
@@ -59,6 +67,14 @@ export default function StockPage() {
 
   const uncategorisedRow = useMemo(() => {
     if (isMmrf) return null;
+    if (activeSource === "BWG") {
+      return bwgUncategorised({
+        inwardBwg: data.inwardBwg,
+        bwgCharacterisation: data.bwgCharacterisation,
+        entryCategories: data.entryCategories,
+        from, to,
+      });
+    }
     const source = SOURCE_INWARD[activeSource];
     if (!source) return null;
     return uncategorised({

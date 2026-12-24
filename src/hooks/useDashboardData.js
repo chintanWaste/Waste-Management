@@ -49,19 +49,37 @@ export function useDashboardData(filters) {
 
   const metrics = useMemo(() => {
     const range = resolvePeriod(filters);
-    const scope = { range, area: filters.area };
+
+    // Every filter on the bar belongs in here. `source` and `stream` were
+    // once left out, which silently made those two dropdowns do nothing.
+    const scope = {
+      range,
+      area: filters.area,
+      sourceType: filters.source,
+      stream: filters.stream,
+    };
+
+    // Stock is a balance, not a flow: it is everything up to the end of the
+    // period, not everything inside it. Without this, picking a month before
+    // any collection left the stock card showing the whole running total.
+    const asAt = { from: new Date(0), to: range.to };
 
     const bySource = m.collectedBySource(sheets, scope);
     const collected = m.totalCollected(bySource);
-    const dispatched = m.dispatchTotals(sheets.dispatch, scope);
-    const stock = m.currentStock(sheets);
+    const dispatched = m.dispatchTotals(sheets, scope);
+    const stock = m.currentStock(sheets, { ...scope, range: asAt });
+
+    // The registers carry no date to measure a period against, so they stay
+    // current totals and follow the area filter only.
+    const bwgs = m.inArea(sheets.bwgs, filters.area);
+    const mmrfs = m.inArea(sheets.mmrfs, filters.area);
 
     return {
       range,
       summary: {
-        bwgs: { total: m.countActive(sheets.bwgs), byArea: m.countBy(sheets.bwgs, "Area") },
+        bwgs: { total: m.countActive(bwgs), byArea: m.countBy(bwgs, "Area") },
         vendors: { total: m.countActive(sheets.vendors), byType: m.countBy(sheets.vendors, "Vendor_Type") },
-        mmrfs: { total: m.countActive(sheets.mmrfs), byArea: m.countBy(sheets.mmrfs, "Area") },
+        mmrfs: { total: m.countActive(mmrfs), byArea: m.countBy(mmrfs, "Area") },
         fleet: { vehicles: m.countActive(sheets.vehicles), drivers: m.countActive(sheets.drivers) },
         collected,
         collectedBySource: bySource,
@@ -78,8 +96,8 @@ export function useDashboardData(filters) {
       charts: {
         trend: m.collectionTrend(sheets, scope),
         sourceMix: m.sourceMix(bySource),
-        streams: m.streamsByMonth(sheets.entryCategories, scope),
-        topBwgs: m.topBwgs(sheets.inwardBwg, sheets.bwgs, scope),
+        streams: m.streamsByMonth(sheets, scope),
+        topBwgs: m.topBwgs(sheets, scope),
       },
       alerts: sheets.alerts
         .filter((a) => String(a.Status || "Open").toLowerCase() !== "closed")

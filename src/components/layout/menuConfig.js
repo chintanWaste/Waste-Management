@@ -9,8 +9,9 @@
  * closed to Supervisors, and Administration is closed to everyone but a Super
  * Admin — so an Admin sees the menu from the top down to Reports.
  *
- * The split is clean at the top: a Super Admin sees the Administration pages
- * alone, with none of the operational menu, which `visibleMenu` builds below.
+ * The ranks nest, so each role sees everything the rank below it sees: a Super
+ * Admin gets the whole of the Admin menu, with the Administration section on
+ * top of it, rather than the Administration pages on their own.
  */
 
 import {
@@ -90,33 +91,8 @@ export const MENU = [
   },
 ];
 
-/** The Administration entry, found by key rather than by position. */
-const adminEntry = () =>
-  MENU.flatMap((group) => group.items).find((item) => item.key === "admin");
-
-/**
- * What a Super Admin sees: the Administration pages and nothing else.
- *
- * A Super Admin administers the system rather than working in it, so the
- * operational half of the menu — Dashboard, Set-up, Operations, Reports —
- * is left to Admins and Supervisors. The Administration children are lifted
- * to the top level because they are now the whole menu, and so need no
- * collapsing entry to reach them.
- */
-function superAdminMenu() {
-  const admin = adminEntry();
-  if (!admin?.children?.length) return [];
-
-  return [{
-    label: admin.label,
-    items: admin.children.map((child) => ({ ...child })),
-  }];
-}
-
 /** Keep only what this role may see. `role` is the Role column's own wording. */
 export function visibleMenu(role) {
-  if (roleReaches(role, ROLES.SUPER_ADMIN)) return superAdminMenu();
-
   const allowed = (entry) => !entry.minRole || roleReaches(role, entry.minRole);
 
   return MENU.filter(allowed)
@@ -147,9 +123,8 @@ export function titleForPath(pathname) {
 /**
  * Where a role lands when it arrives at the site root or signs in.
  *
- * The Dashboard is no longer every role's home: a Super Admin's menu starts
- * at the Administration pages, so sending them to a screen their own menu
- * does not list would leave them with no way back to it.
+ * Read off the menu rather than hard-coded, so a role always lands on a screen
+ * its own menu lists. Every role's menu now opens with the Dashboard.
  */
 export function homePath(role) {
   const [first] = visibleMenu(role);

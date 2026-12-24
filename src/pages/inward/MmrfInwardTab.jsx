@@ -162,7 +162,7 @@ export default function MmrfInwardTab() {
         {existing && (
           <div style={{ marginTop: 14 }}>
             <Banner tone="warn">
-              An entry already exists for {area} on {date(collectionDate)}. Open it from the
+              An entry already saved for {area} on {date(collectionDate)}. Open it from the
               list below to edit it rather than creating a duplicate.
             </Banner>
           </div>

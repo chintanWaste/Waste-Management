@@ -197,7 +197,7 @@ export default function BwgDailyTab() {
         {existing && (
           <div style={{ marginTop: 14 }}>
             <Banner tone="warn">
-              An entry already exists for {area} on {date(collectionDate)}. Open it from the list
+              An entry already saved for {area} on {date(collectionDate)}. Open it from the list
               below to edit it.
             </Banner>
           </div>

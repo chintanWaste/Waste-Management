@@ -18,7 +18,8 @@ export default function CertificatesPage() {
 
   const { data, loading, error, reload } = useSheets([
     "vendors", "bwgs", "dispatch", "dispatchLines",
-    "vendorCertificates", "diversionCertificates", "inwardBwg",
+    "vendorCertificates", "diversionCertificates", "certificateRequirements",
+    "inwardBwg",
   ]);
 
   const shared = { data, reload, loading, error };

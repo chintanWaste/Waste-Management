@@ -293,9 +293,10 @@ export function vendorReport({ data, range, vendorCode, certificateGroups }) {
       dispatchLines: data.dispatchLines,
       certificates: data.vendorCertificates,
       certificateGroups,
+      requirements: data.certificateRequirements || [],
     })) {
       certificates.push({
-        Vendor: code, Material_Group: row.group,
+        Vendor: code, Material_Group: row.group, Certificate: row.requirement,
         Dispatched_Kg: row.dispatched, Certified_Kg: row.certified, Pending_Kg: row.pending,
       });
     }

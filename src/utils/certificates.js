@@ -86,13 +86,46 @@ export function vendorCertified({ vendorCode, certificates }) {
   return byGroup;
 }
 
+/** What a group with no answer recorded against it counts as. */
+export const REQUIRED = "Required";
+export const NOT_REQUIRED = "Not required";
+
+/**
+ * Whether this vendor has to certify a material group at all, by group.
+ *
+ * The master marks a category as certificate-required in general; this is the
+ * answer for one vendor, given on the certificates screen. A group with no
+ * live row is Required, which is how every group was treated before the
+ * question could be answered.
+ */
+export function requirementByGroup({ vendorCode, requirements = [] }) {
+  const byGroup = {};
+  for (const row of requirements) {
+    if (!live(row) || row.Vendor_Code !== vendorCode) continue;
+    byGroup[row.Material_Group] = {
+      requirement: row.Requirement === NOT_REQUIRED ? NOT_REQUIRED : REQUIRED,
+      remark: row.Remark || "",
+      decidedBy: row.Updated_By || row.Created_By || "",
+      decidedOn: row.Updated_On || row.Created_On || "",
+      id: row.Requirement_Id,
+    };
+  }
+  return byGroup;
+}
+
 /**
  * The material-group table of section 15.1 — only groups that contain at least
  * one certificate-required category, counting only those categories.
+ *
+ * A group answered "Not required" for this vendor keeps its dispatched figure,
+ * so the waste is still visible, but nothing is pending: there is no
+ * certificate to chase and none can be added against it.
  */
 export function certificateRows({
-  vendorCode, dispatch, dispatchLines, certificates, certificateGroups, from, to,
+  vendorCode, dispatch, dispatchLines, certificates, certificateGroups,
+  requirements = [], from, to,
 }) {
+  const answered = requirementByGroup({ vendorCode, requirements });
   const { byGroup } = vendorDispatched({ vendorCode, dispatch, dispatchLines, from, to });
   const certified = vendorCertified({ vendorCode, certificates });
 
@@ -106,11 +139,18 @@ export function certificateRows({
     .map((group) => {
       const dispatched = Number((byGroup[group]?.required || 0).toFixed(2));
       const done = Number((certified[group] || 0).toFixed(2));
+      const answer = answered[group] || null;
+      const required = answer?.requirement !== NOT_REQUIRED;
       return {
         group,
         dispatched,
         certified: done,
-        pending: Number(Math.max(0, dispatched - done).toFixed(2)),
+        pending: required ? Number(Math.max(0, dispatched - done).toFixed(2)) : 0,
+        requirement: required ? REQUIRED : NOT_REQUIRED,
+        required,
+        remark: answer?.remark || "",
+        decidedBy: answer?.decidedBy || "",
+        decidedOn: answer?.decidedOn || "",
       };
     })
     .sort((a, b) => b.pending - a.pending || a.group.localeCompare(b.group));

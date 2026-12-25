@@ -30,7 +30,7 @@ var DELETED_TAB = 'Deleted_Items';
  * not enough: a deployment keeps serving a frozen snapshot until
  * Deploy > Manage deployments > edit > New version is run.
  */
-var VERSION = '4 — master lists drive the Sheet dropdowns';
+var VERSION = '5 — a known tab is created on first write';
 
 function doPost(e) {
   try {
@@ -58,8 +58,8 @@ function doPost(e) {
 
     try {
       switch (body.action) {
-        case 'append':     return respond(appendRow(body.tab, body.row));
-        case 'appendMany': return respond(appendMany(body.tab, body.rows));
+        case 'append':     return respond(appendRow(body.tab, body.row, body.headers));
+        case 'appendMany': return respond(appendMany(body.tab, body.rows, body.headers));
         case 'update':     return respond(updateRow(body.tab, body.idColumn, body.id, body.row));
         case 'delete':     return respond(deleteRow(body.tab, body.idColumn, body.id, body.context));
         case 'upload':     return respond(uploadFile(body.folder, body.name, body.mimeType, body.data));
@@ -89,9 +89,27 @@ function respond(payload) {
 /*  Sheet helpers                                                             */
 /* -------------------------------------------------------------------------- */
 
-function sheetFor(tabName) {
-  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(tabName);
-  if (!sheet) throw new Error('There is no tab named "' + tabName + '" in this spreadsheet.');
+/**
+ * The tab by that name, created when the write says what its header row is.
+ *
+ * The application knows every tab's columns, so a feature that needs a new tab
+ * used to mean adding it to the spreadsheet by hand before anything could be
+ * saved. A write that carries its headers now lays the tab out itself; a write
+ * without them still fails loudly rather than inventing a shape.
+ */
+function sheetFor(tabName, headers) {
+  var book = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = book.getSheetByName(tabName);
+  if (sheet) return sheet;
+
+  if (!headers || !headers.length) {
+    throw new Error('There is no tab named "' + tabName + '" in this spreadsheet.');
+  }
+
+  sheet = book.insertSheet(tabName);
+  sheet.appendRow(headers);
+  sheet.getRange(1, 1, 1, headers.length).setFontWeight('bold');
+  sheet.setFrozenRows(1);
   return sheet;
 }
 
@@ -116,18 +134,18 @@ function toRowArray(headers, row) {
   });
 }
 
-function appendRow(tabName, row) {
-  var sheet = sheetFor(tabName);
+function appendRow(tabName, row, headerRow) {
+  var sheet = sheetFor(tabName, headerRow);
   var headers = headersOf(sheet);
   sheet.appendRow(toRowArray(headers, row));
   SpreadsheetApp.flush();
   return { ok: true, rowNumber: sheet.getLastRow() };
 }
 
-function appendMany(tabName, rows) {
+function appendMany(tabName, rows, headerRow) {
   if (!rows || !rows.length) return { ok: true, written: 0 };
 
-  var sheet = sheetFor(tabName);
+  var sheet = sheetFor(tabName, headerRow);
   var headers = headersOf(sheet);
   var values = rows.map(function (row) { return toRowArray(headers, row); });
 

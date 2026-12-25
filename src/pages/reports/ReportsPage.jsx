@@ -45,7 +45,7 @@ export default function ReportsPage() {
     "vendors", "bwgs", "mmrfs", "vehicles", "drivers", "linkage",
     "inwardMmrf", "inwardRrr", "inwardBwg", "inwardSpecial",
     "entryCategories", "dispatch", "dispatchLines",
-    "vendorCertificates", "diversionCertificates",
+    "vendorCertificates", "diversionCertificates", "certificateRequirements",
   ]);
 
   const range = useMemo(() => resolvePeriod(filters), [filters]);

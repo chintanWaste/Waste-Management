@@ -7,8 +7,8 @@
 
 import Papa from "papaparse";
 import {
-  DRIVE, WRITE_NOT_CONFIGURED, isDriveConfigured, isWriteConfigured, sheetCsvUrl,
-  writeEndpoint, writeUrlProblem,
+  columnsOf, DRIVE, WRITE_NOT_CONFIGURED, isDriveConfigured, isWriteConfigured,
+  sheetCsvUrl, writeEndpoint, writeUrlProblem,
 } from "../config/driveSchema";
 
 const cache = new Map(); // tabName -> { at, rows }
@@ -127,14 +127,16 @@ async function callApi(action, payload) {
 
 /** Append one row to a tab. `row` is keyed by column name. */
 export async function appendRow(tabName, row) {
-  const out = await callApi("append", { tab: tabName, row });
+  const out = await callApi("append", { tab: tabName, row, headers: columnsOf(tabName) });
   invalidate(tabName);
   return out;
 }
 
 /** Append many rows (e.g. the category lines of one entry). */
 export async function appendRows(tabName, rows) {
-  const out = await callApi("appendMany", { tab: tabName, rows });
+  const out = await callApi("appendMany", {
+    tab: tabName, rows, headers: columnsOf(tabName),
+  });
   invalidate(tabName);
   return out;
 }

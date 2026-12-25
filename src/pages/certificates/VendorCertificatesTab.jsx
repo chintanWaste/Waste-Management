@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import { ExternalLink, Plus, Trash2 } from "lucide-react";
-import Badge from "../../components/common/Badge";
 import Button from "../../components/common/Button";
 import Card from "../../components/common/Card";
 import DataTable from "../../components/common/DataTable";
@@ -11,9 +10,11 @@ import { useToast } from "../../context/ToastContext";
 import { useCategories } from "../../hooks/useCategories";
 import { active } from "../../hooks/useSheets";
 import { viewUrl } from "../../services/drive";
-import { deleteVendorCertificate } from "../../services/certificateService";
 import {
-  certificateRows, certificatesWithRemaining, vendorDispatched,
+  deleteVendorCertificate, setCertificateRequirement,
+} from "../../services/certificateService";
+import {
+  certificateRows, certificatesWithRemaining, NOT_REQUIRED, REQUIRED, vendorDispatched,
 } from "../../utils/certificates";
 import { date, kg } from "../../utils/format";
 import AddCertificateModal from "./AddCertificateModal";
@@ -28,6 +29,9 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [adding, setAdding] = useState(null);
+  // The material group whose Required / Not required answer is being written,
+  // so that one dropdown is held while the sheet catches up.
+  const [answering, setAnswering] = useState("");
 
   const vendorName = useMemo(
     () => Object.fromEntries(data.vendors.map((v) => [v.Vendor_Code, v.Vendor_Name])),
@@ -49,9 +53,38 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
       dispatchLines: data.dispatchLines,
       certificates: data.vendorCertificates,
       certificateGroups,
+      requirements: data.certificateRequirements,
       from, to,
     });
   }, [vendorCode, data, certificateGroups, from, to]);
+
+  /**
+   * Answer whether this vendor has to certify a material group.
+   *
+   * Not required leaves the dispatched figure alone and simply stops the group
+   * being chased: nothing is pending and no certificate can be added against
+   * it until the answer goes back to Required.
+   */
+  const answer = async (row, requirement) => {
+    if (requirement === row.requirement) return;
+    setAnswering(row.group);
+    try {
+      await setCertificateRequirement({
+        vendorCode, materialGroup: row.group, requirement, user,
+      });
+      toast.success(
+        `${row.group} marked ${requirement.toLowerCase()}`,
+        requirement === REQUIRED
+          ? `${vendorCode} has to certify ${row.group} again.`
+          : `${row.group} dispatched to ${vendorCode} is no longer pending certification.`
+      );
+      reload();
+    } catch (err) {
+      toast.error("Could not save the answer", err.message);
+    } finally {
+      setAnswering("");
+    }
+  };
 
   const received = useMemo(() => {
     const all = certificatesWithRemaining(data.vendorCertificates, data.diversionCertificates);
@@ -126,7 +159,7 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
 
           <Card
             title="Certification by Material Group"
-            subtitle="Only material groups that contain certificate-required categories, counting only those categories"
+            subtitle="Only material groups that contain certificate-required categories, counting only those categories. Say whether this vendor has to certify each one."
             flush
           >
             {rows.length === 0 ? (
@@ -151,14 +184,40 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
                     {rows.map((row) => (
                       <tr key={row.group}>
                         <td><b>{row.group}</b></td>
-                        <td><Badge tone="info">Required</Badge></td>
+                        <td>
+                          <select
+                            className="select select--sm"
+                            value={row.requirement}
+                            disabled={answering === row.group || row.certified > 0}
+                            title={
+                              row.certified > 0
+                                ? `${row.group} is already certified by this vendor`
+                                : `Does ${vendorCode} have to certify ${row.group}?`
+                            }
+                            onChange={(e) => answer(row, e.target.value)}
+                          >
+                            <option value={REQUIRED}>{REQUIRED}</option>
+                            <option value={NOT_REQUIRED}>{NOT_REQUIRED}</option>
+                          </select>
+                        </td>
                         <td className="u-right u-mono">{kg(row.dispatched)}</td>
-                        <td className="u-right u-mono">{kg(row.certified)}</td>
+                        <td className="u-right u-mono">{row.required ? kg(row.certified) : "—"}</td>
                         <td className={`u-right u-mono ${row.pending > 0 ? "u-pending" : "u-done"}`}>
-                          <b>{kg(row.pending)}</b>
+                          {row.required ? <b>{kg(row.pending)}</b> : "—"}
                         </td>
                         <td>
-                          {row.pending > 0 ? (
+                          {!row.required ? (
+                            <span
+                              className="u-small u-muted"
+                              title={
+                                row.decidedOn
+                                  ? `Marked not required on ${date(row.decidedOn)}`
+                                  : "No certificate is expected for this group"
+                              }
+                            >
+                              No certificate needed
+                            </span>
+                          ) : row.pending > 0 ? (
                             <Button size="sm" variant="secondary" onClick={() => setAdding(row)}>
                               <Plus size={13} aria-hidden="true" />
                               Add certificate

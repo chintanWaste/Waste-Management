@@ -3,11 +3,13 @@
  */
 
 import {
-  DIVERSION_CERTIFICATES, VENDOR_CERTIFICATES, isWriteConfigured, WRITE_NOT_CONFIGURED,
+  CERTIFICATE_REQUIREMENTS, DIVERSION_CERTIFICATES, VENDOR_CERTIFICATES,
+  isWriteConfigured, WRITE_NOT_CONFIGURED,
 } from "../config/driveSchema";
 import { appendRow, readTab, updateRow, uploadFile } from "./sheetsApi";
 import {
   certificateUsage, certificateRows, eligibleCertificates, nextDiversionNumber,
+  NOT_REQUIRED, REQUIRED,
 } from "../utils/certificates";
 import { buildDiversionPdf } from "../utils/diversionPdf";
 
@@ -29,6 +31,73 @@ function nextId(rows, column, prefix) {
   return `${prefix}${highest + 1}`;
 }
 
+/* ------------------------- 15.1  does this vendor have to certify at all? */
+
+/**
+ * Record whether one vendor must certify one material group.
+ *
+ * One live row per vendor and group, so answering again changes the answer
+ * rather than stacking up a history of them. A group that has never been
+ * answered has no row at all and counts as Required.
+ */
+export async function setCertificateRequirement({
+  vendorCode, materialGroup, requirement, remark = "", user,
+}) {
+  requireWrite();
+
+  const answer = requirement === NOT_REQUIRED ? NOT_REQUIRED : REQUIRED;
+  const existing = await readTab(CERTIFICATE_REQUIREMENTS.tab).catch(() => []);
+  const now = new Date().toISOString();
+
+  const mine = existing.find(
+    (r) =>
+      r.Vendor_Code === vendorCode &&
+      r.Material_Group === materialGroup &&
+      String(r.Status || "Active").toLowerCase() !== "deleted"
+  );
+
+  /*
+   * The tab is created by the Apps Script on this first write, from the
+   * headers every write now carries. A deployment older than that answers
+   * that the tab does not exist, which says nothing about what to do.
+   */
+  const guarded = async (write) => {
+    try {
+      return await write();
+    } catch (err) {
+      if (!/no tab named/i.test(err.message)) throw err;
+      throw new Error(
+        `The "${CERTIFICATE_REQUIREMENTS.tab}" tab could not be created. In the Apps Script ` +
+          "editor, paste in the current apps-script/Code.gs, then run Deploy > Manage " +
+          "deployments > edit (pencil) > Version: New version."
+      );
+    }
+  };
+
+  if (mine) {
+    await updateRow(
+      CERTIFICATE_REQUIREMENTS.tab, CERTIFICATE_REQUIREMENTS.idColumn, mine.Requirement_Id,
+      { Requirement: answer, Remark: remark, Updated_By: user?.id || "", Updated_On: now }
+    );
+    return mine.Requirement_Id;
+  }
+
+  const id = nextId(existing, "Requirement_Id", "CR");
+  await guarded(() => appendRow(CERTIFICATE_REQUIREMENTS.tab, {
+    Requirement_Id: id,
+    Vendor_Code: vendorCode,
+    Material_Group: materialGroup,
+    Requirement: answer,
+    Remark: remark,
+    Status: "Active",
+    Created_By: user?.id || "",
+    Created_On: now,
+    Updated_By: "", Updated_On: "",
+  }));
+
+  return id;
+}
+
 /* --------------------------------------- 15.1  certificates from a vendor */
 
 export async function addVendorCertificate({
@@ -36,10 +105,11 @@ export async function addVendorCertificate({
 }) {
   requireWrite();
 
-  const [certificates, dispatch, dispatchLines] = await Promise.all([
+  const [certificates, dispatch, dispatchLines, requirements] = await Promise.all([
     readTab(VENDOR_CERTIFICATES.tab).catch(() => []),
     readTab("Dispatch").catch(() => []),
     readTab("Dispatch_Lines").catch(() => []),
+    readTab(CERTIFICATE_REQUIREMENTS.tab).catch(() => []),
   ]);
 
   // Certificate number is unique per vendor (section 15.1).
@@ -56,10 +126,18 @@ export async function addVendorCertificate({
 
   // Quantity cannot exceed the pending kg of that material group.
   const rows = certificateRows({
-    vendorCode, dispatch, dispatchLines, certificates, certificateGroups,
+    vendorCode, dispatch, dispatchLines, certificates, certificateGroups, requirements,
   });
   const row = rows.find((r) => r.group === values.Material_Group);
   const pending = row?.pending ?? 0;
+
+  // Answered "not required" for this vendor, so there is nothing to certify.
+  if (row && !row.required) {
+    throw new Error(
+      `${values.Material_Group} is marked as not requiring a certificate from ${vendorCode}. ` +
+        "Set it back to Required before adding one."
+    );
+  }
 
   if (Number(values.Quantity_Certified_Kg) > pending + 0.005) {
     throw new Error(

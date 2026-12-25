@@ -184,6 +184,8 @@ export function certificateRows({
       const done = Number((certified[group] || 0).toFixed(2));
       const answer = answered[group] || null;
       const required = answer?.requirement !== NOT_REQUIRED;
+      // Unanswered counts as Required, but is not the same as having been
+      // asked: the screen asks for an answer once and then states it.
       return {
         group,
         dispatched,
@@ -191,6 +193,7 @@ export function certificateRows({
         pending: required ? Number(Math.max(0, dispatched - done).toFixed(2)) : 0,
         requirement: required ? REQUIRED : NOT_REQUIRED,
         required,
+        answered: Boolean(answer),
         remark: answer?.remark || "",
         decidedBy: answer?.decidedBy || "",
         decidedOn: answer?.decidedOn || "",

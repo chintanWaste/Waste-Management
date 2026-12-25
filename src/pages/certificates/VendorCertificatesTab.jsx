@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { ExternalLink, Plus, Trash2 } from "lucide-react";
+import { ExternalLink, Layers, Plus, Trash2 } from "lucide-react";
 import Badge from "../../components/common/Badge";
 import Button from "../../components/common/Button";
 import Card from "../../components/common/Card";
+import Modal from "../../components/common/Modal";
 import DataTable from "../../components/common/DataTable";
 import { SelectInput } from "../../components/common/Field";
 import { Banner, EmptyState } from "../../components/common/States";
@@ -44,6 +45,8 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
    * What was chosen here wins until the Sheet agrees.
    */
   const [chosen, setChosen] = useState({});
+  // The material group whose question is on screen, waiting for an answer.
+  const [asking, setAsking] = useState(null);
 
   const vendorName = useMemo(
     () => Object.fromEntries(data.vendors.map((v) => [v.Vendor_Code, v.Vendor_Name])),
@@ -80,24 +83,28 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
   /**
    * Answer whether this vendor has to certify a material group.
    *
-   * Not required leaves the dispatched figure alone and simply stops the group
-   * being chased: nothing is pending and no certificate can be added against
-   * it until the answer goes back to Required.
+   * Asked once, on the row itself. Required carries straight on to the
+   * certificate — the answer only matters because a certificate follows it.
+   * Not required stops the group being chased: nothing is pending, and the
+   * answer is listed with the certificates in its place.
    */
   const answer = async (row, requirement) => {
-    if (requirement === row.requirement) return;
     setAnswering(row.group);
     try {
       await setCertificateRequirement({
         vendorCode, materialGroup: row.group, requirement, user,
       });
       setChosen((prev) => ({ ...prev, [row.group]: requirement }));
-      toast.success(
-        `${row.group} marked ${requirement.toLowerCase()}`,
-        requirement === REQUIRED
-          ? `${vendorCode} has to certify ${row.group} again.`
-          : `${row.group} dispatched to ${vendorCode} is no longer pending certification.`
-      );
+      setAsking(null);
+
+      if (requirement === REQUIRED) {
+        setAdding(row); // on to the certificate itself, PDF and all
+      } else {
+        toast.success(
+          `${row.group} marked not required`,
+          `${row.group} dispatched to ${vendorCode} is no longer pending certification.`
+        );
+      }
       reload();
     } catch (err) {
       toast.error("Could not save the answer", err.message);
@@ -203,7 +210,7 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
 
           <Card
             title="Certification by Material Group"
-            subtitle="Only material groups that contain certificate-required categories, counting only those categories. Say whether this vendor has to certify each one."
+            subtitle="Only material groups that contain certificate-required categories, counting only those categories. Each one is asked for once: required, and the certificate follows; not required, and it is recorded as excused."
             flush
           >
             {rows.length === 0 ? (
@@ -229,20 +236,13 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
                       <tr key={row.group}>
                         <td><b>{row.group}</b></td>
                         <td>
-                          <select
-                            className="select select--sm"
-                            value={row.requirement}
-                            disabled={answering === row.group || row.certified > 0}
-                            title={
-                              row.certified > 0
-                                ? `${row.group} is already certified by this vendor`
-                                : `Does ${vendorCode} have to certify ${row.group}?`
-                            }
-                            onChange={(e) => answer(row, e.target.value)}
-                          >
-                            <option value={REQUIRED}>{REQUIRED}</option>
-                            <option value={NOT_REQUIRED}>{NOT_REQUIRED}</option>
-                          </select>
+                          {row.answered ? (
+                            <Badge tone={row.required ? "info" : undefined}>
+                              {row.requirement}
+                            </Badge>
+                          ) : (
+                            <span className="u-small u-muted">Not answered</span>
+                          )}
                         </td>
                         <td className="u-right u-mono">{kg(row.dispatched)}</td>
                         <td className="u-right u-mono">{row.required ? kg(row.certified) : "—"}</td>
@@ -250,7 +250,16 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
                           {row.required ? <b>{kg(row.pending)}</b> : "—"}
                         </td>
                         <td>
-                          {!row.required ? (
+                          {!row.answered ? (
+                            <Button
+                              size="sm" variant="secondary"
+                              disabled={Boolean(answering)}
+                              onClick={() => setAsking(row)}
+                            >
+                              <Layers size={13} aria-hidden="true" />
+                              {answering === row.group ? "Saving…" : "Certificate?"}
+                            </Button>
+                          ) : !row.required ? (
                             <span
                               className="u-small u-muted"
                               title={
@@ -362,6 +371,40 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
           />
         </Card>
       </div>
+
+      <Modal
+        open={Boolean(asking)}
+        title="Is a certificate required?"
+        subtitle={
+          asking ? `${asking.group} · ${vendorCode} — ${vendorName[vendorCode] || ""}` : ""
+        }
+        onClose={() => setAsking(null)}
+      >
+        <p className="u-small">
+          {asking
+            ? `${kg(asking.dispatched)} of ${asking.group} has been dispatched to this vendor. ` +
+              "Does the vendor have to send a processing certificate for it?"
+            : ""}
+        </p>
+        <Banner tone="info">
+          Required opens the certificate straight away, to be filled in with its number,
+          quantity and PDF. Not required records that none is expected and lists it with the
+          certificates. The answer is given once.
+        </Banner>
+        <div className="formactions">
+          <Button
+            variant="secondary"
+            disabled={Boolean(answering)}
+            onClick={() => answer(asking, NOT_REQUIRED)}
+          >
+            Not required
+          </Button>
+          <Button disabled={Boolean(answering)} onClick={() => answer(asking, REQUIRED)}>
+            <Plus size={14} aria-hidden="true" />
+            {answering ? "Saving…" : "Required — add the certificate"}
+          </Button>
+        </div>
+      </Modal>
 
       <AddCertificateModal
         open={Boolean(adding)}

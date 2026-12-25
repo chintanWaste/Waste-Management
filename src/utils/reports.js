@@ -15,7 +15,9 @@ import { inPeriod } from "./period";
 import {
   categoryStock, groupStock, mmrfStock,
 } from "./stock";
-import { certificateRows, certificatesWithRemaining } from "./certificates";
+import {
+  certificateRows, certificatesWithRemaining, requirementsFromSettings,
+} from "./certificates";
 
 const n = (value) => {
   const x = Number(value);
@@ -293,7 +295,7 @@ export function vendorReport({ data, range, vendorCode, certificateGroups }) {
       dispatchLines: data.dispatchLines,
       certificates: data.vendorCertificates,
       certificateGroups,
-      requirements: data.certificateRequirements || [],
+      requirements: requirementsFromSettings(data.settings || []),
     })) {
       certificates.push({
         Vendor: code, Material_Group: row.group, Certificate: row.requirement,

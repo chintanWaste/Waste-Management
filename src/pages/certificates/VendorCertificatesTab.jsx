@@ -14,7 +14,8 @@ import {
   deleteVendorCertificate, setCertificateRequirement,
 } from "../../services/certificateService";
 import {
-  certificateRows, certificatesWithRemaining, NOT_REQUIRED, REQUIRED, vendorDispatched,
+  certificateRows, certificatesWithRemaining, NOT_REQUIRED, REQUIRED,
+  requirementsFromSettings, vendorDispatched,
 } from "../../utils/certificates";
 import { date, kg } from "../../utils/format";
 import AddCertificateModal from "./AddCertificateModal";
@@ -53,7 +54,7 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
       dispatchLines: data.dispatchLines,
       certificates: data.vendorCertificates,
       certificateGroups,
-      requirements: data.certificateRequirements,
+      requirements: requirementsFromSettings(data.settings),
       from, to,
     });
   }, [vendorCode, data, certificateGroups, from, to]);

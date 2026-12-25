@@ -3,13 +3,14 @@
  */
 
 import {
-  CERTIFICATE_REQUIREMENTS, DIVERSION_CERTIFICATES, VENDOR_CERTIFICATES,
+  DIVERSION_CERTIFICATES, SETTINGS, VENDOR_CERTIFICATES,
   isWriteConfigured, WRITE_NOT_CONFIGURED,
 } from "../config/driveSchema";
 import { appendRow, readTab, updateRow, uploadFile } from "./sheetsApi";
+import { saveSetting } from "./adminService";
 import {
   certificateUsage, certificateRows, eligibleCertificates, nextDiversionNumber,
-  NOT_REQUIRED, REQUIRED,
+  NOT_REQUIRED, REQUIRED, requirementKey, requirementsFromSettings,
 } from "../utils/certificates";
 import { buildDiversionPdf } from "../utils/diversionPdf";
 
@@ -36,66 +37,30 @@ function nextId(rows, column, prefix) {
 /**
  * Record whether one vendor must certify one material group.
  *
- * One live row per vendor and group, so answering again changes the answer
- * rather than stacking up a history of them. A group that has never been
- * answered has no row at all and counts as Required.
+ * Kept as one Settings row per vendor and group, so answering again changes
+ * that answer rather than stacking up a history of them, and a group that has
+ * never been answered has no row at all and counts as Required.
  */
 export async function setCertificateRequirement({
-  vendorCode, materialGroup, requirement, remark = "", user,
+  vendorCode, materialGroup, requirement, user,
 }) {
   requireWrite();
 
-  const answer = requirement === NOT_REQUIRED ? NOT_REQUIRED : REQUIRED;
-  const existing = await readTab(CERTIFICATE_REQUIREMENTS.tab).catch(() => []);
-  const now = new Date().toISOString();
+  const answer =
+    String(requirement).trim().toLowerCase() === NOT_REQUIRED.toLowerCase()
+      ? NOT_REQUIRED
+      : REQUIRED;
 
-  const mine = existing.find(
-    (r) =>
-      r.Vendor_Code === vendorCode &&
-      r.Material_Group === materialGroup &&
-      String(r.Status || "Active").toLowerCase() !== "deleted"
-  );
+  await saveSetting({
+    key: requirementKey(vendorCode, materialGroup),
+    value: answer,
+    description:
+      `Does ${vendorCode} have to certify ${materialGroup}? Answered on the ` +
+      "Certificates screen.",
+    user,
+  });
 
-  /*
-   * The tab is created by the Apps Script on this first write, from the
-   * headers every write now carries. A deployment older than that answers
-   * that the tab does not exist, which says nothing about what to do.
-   */
-  const guarded = async (write) => {
-    try {
-      return await write();
-    } catch (err) {
-      if (!/no tab named/i.test(err.message)) throw err;
-      throw new Error(
-        `The "${CERTIFICATE_REQUIREMENTS.tab}" tab could not be created. In the Apps Script ` +
-          "editor, paste in the current apps-script/Code.gs, then run Deploy > Manage " +
-          "deployments > edit (pencil) > Version: New version."
-      );
-    }
-  };
-
-  if (mine) {
-    await updateRow(
-      CERTIFICATE_REQUIREMENTS.tab, CERTIFICATE_REQUIREMENTS.idColumn, mine.Requirement_Id,
-      { Requirement: answer, Remark: remark, Updated_By: user?.id || "", Updated_On: now }
-    );
-    return mine.Requirement_Id;
-  }
-
-  const id = nextId(existing, "Requirement_Id", "CR");
-  await guarded(() => appendRow(CERTIFICATE_REQUIREMENTS.tab, {
-    Requirement_Id: id,
-    Vendor_Code: vendorCode,
-    Material_Group: materialGroup,
-    Requirement: answer,
-    Remark: remark,
-    Status: "Active",
-    Created_By: user?.id || "",
-    Created_On: now,
-    Updated_By: "", Updated_On: "",
-  }));
-
-  return id;
+  return answer;
 }
 
 /* --------------------------------------- 15.1  certificates from a vendor */
@@ -105,12 +70,13 @@ export async function addVendorCertificate({
 }) {
   requireWrite();
 
-  const [certificates, dispatch, dispatchLines, requirements] = await Promise.all([
+  const [certificates, dispatch, dispatchLines, settings] = await Promise.all([
     readTab(VENDOR_CERTIFICATES.tab).catch(() => []),
     readTab("Dispatch").catch(() => []),
     readTab("Dispatch_Lines").catch(() => []),
-    readTab(CERTIFICATE_REQUIREMENTS.tab).catch(() => []),
+    readTab(SETTINGS.tab).catch(() => []),
   ]);
+  const requirements = requirementsFromSettings(settings);
 
   // Certificate number is unique per vendor (section 15.1).
   const clash = certificates.find(

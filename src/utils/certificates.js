@@ -86,9 +86,52 @@ export function vendorCertified({ vendorCode, certificates }) {
   return byGroup;
 }
 
-/** What a group with no answer recorded against it counts as. */
+/**
+ * The two answers, worded as the waste category master words them, and what a
+ * group with no answer recorded against it counts as.
+ */
 export const REQUIRED = "Required";
-export const NOT_REQUIRED = "Not required";
+export const NOT_REQUIRED = "Not Required";
+
+/** Read tolerantly: a Settings row can also be edited by hand in the Sheet. */
+const isNotRequired = (value) =>
+  String(value || "").trim().toLowerCase() === NOT_REQUIRED.toLowerCase();
+
+/**
+ * The Settings key one vendor's answer for one material group is kept under.
+ *
+ * The answers live in the Settings tab — a key/value tab that is in every
+ * Sheet already — so no tab has to be added to the spreadsheet before the
+ * question can be answered. The key carries the vendor and the group, so one
+ * row is one answer and two people answering different groups never overwrite
+ * each other.
+ */
+export const requirementKey = (vendorCode, materialGroup) =>
+  `certificateRequirement:${vendorCode}:${materialGroup}`;
+
+/** The answers held in the Settings tab, in the shape the screens read. */
+export function requirementsFromSettings(settings = []) {
+  const out = [];
+  for (const row of settings) {
+    const key = String(row.Setting_Key || "").trim();
+    if (!key.startsWith("certificateRequirement:")) continue;
+
+    const rest = key.slice("certificateRequirement:".length);
+    const split = rest.indexOf(":");
+    if (split < 1) continue;
+
+    out.push({
+      Vendor_Code: rest.slice(0, split),
+      Material_Group: rest.slice(split + 1),
+      Requirement: String(row.Setting_Value || "").trim(),
+      Remark: "",
+      Status: "Active",
+      Updated_By: row.Updated_By || "",
+      Updated_On: row.Updated_On || "",
+    });
+  }
+  return out;
+}
 
 /**
  * Whether this vendor has to certify a material group at all, by group.
@@ -103,7 +146,7 @@ export function requirementByGroup({ vendorCode, requirements = [] }) {
   for (const row of requirements) {
     if (!live(row) || row.Vendor_Code !== vendorCode) continue;
     byGroup[row.Material_Group] = {
-      requirement: row.Requirement === NOT_REQUIRED ? NOT_REQUIRED : REQUIRED,
+      requirement: isNotRequired(row.Requirement) ? NOT_REQUIRED : REQUIRED,
       remark: row.Remark || "",
       decidedBy: row.Updated_By || row.Created_By || "",
       decidedOn: row.Updated_On || row.Created_On || "",

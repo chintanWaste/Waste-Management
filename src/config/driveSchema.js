@@ -351,21 +351,6 @@ export const TABS = {
     ],
   },
 
-  /**
-   * Whether a vendor has to certify one material group at all.
-   *
-   * A row is written only when someone answers the question on the vendor
-   * certificates screen; a group with no row is Required, which is how the
-   * screen has always treated every group the master marks as such.
-   */
-  certificateRequirements: {
-    tab: "Certificate_Requirements", idColumn: "Requirement_Id",
-    columns: [
-      "Requirement_Id", "Vendor_Code", "Material_Group", "Requirement",
-      "Remark", "Status", ...AUDIT,
-    ],
-  },
-
   diversionCertificates: {
     tab: "Diversion_Certificates", idColumn: "Diversion_Certificate_No",
     columns: [
@@ -512,6 +497,5 @@ export const {
   bwgCharacterisation: BWG_CHARACTERISATION, inwardSpecial: INWARD_SPECIAL,
   entryCategories: ENTRY_CATEGORIES, dispatch: DISPATCH, dispatchLines: DISPATCH_LINES,
   vendorCertificates: VENDOR_CERTIFICATES, diversionCertificates: DIVERSION_CERTIFICATES,
-  certificateRequirements: CERTIFICATE_REQUIREMENTS,
   approvals: APPROVALS, alerts: ALERTS, deletedItems: DELETED_ITEMS, auditLog: AUDIT_LOG,
 } = TABS;

@@ -89,7 +89,11 @@ export function rowActionsColumn({
               disabled={!canWrite || busy || Boolean(notReady)}
               title={notReady || (canWrite ? `Delete ${label}` : disabledReason)}
             >
-              <Trash2 size={13} aria-hidden="true" />
+              {busy ? (
+                <span className="btn__spinner" aria-hidden="true" />
+              ) : (
+                <Trash2 size={13} aria-hidden="true" />
+              )}
               {busy ? "Deleting…" : "Delete"}
             </button>
           )}

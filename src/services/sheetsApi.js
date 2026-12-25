@@ -14,6 +14,45 @@ import {
 
 const cache = new Map(); // tabName -> { at, rows }
 
+/* ------------------------------------------------- is anything happening */
+
+/*
+ * Everything the application reads or writes goes through this file, so this
+ * is the one place that knows whether it is waiting on the Sheet. The screen
+ * subscribes and shows it, rather than each of the forty-odd forms having to
+ * remember to say so for itself.
+ */
+let reading = 0;
+let writing = 0;
+const watchers = new Set();
+
+/** Tell me when the application starts or stops waiting on the Sheet. */
+export function onSheetActivity(listener) {
+  watchers.add(listener);
+  return () => watchers.delete(listener);
+}
+
+const activity = () => ({ reading, writing, busy: reading + writing > 0 });
+
+function announce() {
+  const state = activity();
+  for (const listener of watchers) listener(state);
+}
+
+/** Count one request in and, whatever happens to it, back out again. */
+async function during(kind, work) {
+  if (kind === "write") writing += 1;
+  else reading += 1;
+  announce();
+  try {
+    return await work();
+  } finally {
+    if (kind === "write") writing -= 1;
+    else reading -= 1;
+    announce();
+  }
+}
+
 /* ------------------------------------------------- which tab is which id */
 
 let gids = null; // Promise<{ tabName: gid }>
@@ -28,7 +67,9 @@ let gids = null; // Promise<{ tabName: gid }>
 function tabIds(refresh = false) {
   if (!gids || refresh) {
     gids = (async () => {
-      const res = await fetch(sheetTabListUrl(), { redirect: "follow" });
+      const res = await during("read", () =>
+        fetch(sheetTabListUrl(), { redirect: "follow" })
+      );
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
 
       const html = await res.text();
@@ -110,10 +151,9 @@ export async function readTab(tabName, { force = false } = {}) {
    */
   const base = await readUrl(tabName);
   const url = force ? `${base}&_=${Date.now()}` : base;
-  const res = await fetch(url, {
-    redirect: "follow",
-    cache: force ? "no-store" : "default",
-  });
+  const res = await during("read", () =>
+    fetch(url, { redirect: "follow", cache: force ? "no-store" : "default" })
+  );
   if (!res.ok) {
     throw new Error(`Could not read the "${tabName}" tab (HTTP ${res.status}).`);
   }
@@ -163,12 +203,14 @@ async function callApi(action, payload) {
 
   let res;
   try {
-    res = await fetch(endpoint.url, {
-      method: "POST",
-      // text/plain avoids a CORS preflight that Apps Script cannot answer.
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify({ action, key: endpoint.key, ...payload }),
-    });
+    res = await during("write", () =>
+      fetch(endpoint.url, {
+        method: "POST",
+        // text/plain avoids a CORS preflight that Apps Script cannot answer.
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify({ action, key: endpoint.key, ...payload }),
+      })
+    );
   } catch {
     /*
      * fetch only throws when the request never completed at all, and the

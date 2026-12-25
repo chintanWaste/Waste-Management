@@ -1,4 +1,5 @@
 import { BrowserRouter } from "react-router-dom";
+import ActivityBar from "./components/common/ActivityBar";
 import { AuthProvider } from "./context/AuthContext";
 import { SettingsProvider } from "./context/SettingsContext";
 import { ToastProvider } from "./context/ToastContext";
@@ -16,6 +17,7 @@ export default function App() {
       <ToastProvider>
         <AuthProvider>
           <SettingsProvider>
+            <ActivityBar />
             <AppRoutes />
           </SettingsProvider>
         </AuthProvider>

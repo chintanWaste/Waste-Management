@@ -26,23 +26,27 @@ export const countActive = (rows) =>
   rows.length ? rows.filter(isActive).length : null;
 
 /**
- * The register as it stood at the end of a period.
+ * The register as it stood at the end of a period, by onboarding date.
  *
  * A vendor onboarded this month was not there last month, so counting it
  * under "last month" overstates what the period actually had. Onboarding_Date
- * is the date that matters where a register carries one; Created_On is when
- * the record was made, and stands in where it does not.
+ * is the only date that decides this.
  *
- * A row with neither — anything entered before those columns were filled in —
- * is kept, because dropping it would report a register as empty for every
- * past period purely for want of a date.
+ * Created_On used to stand in where a register carries no onboarding date,
+ * and that was wrong twice over: it is the day the row was typed into the
+ * Sheet, not the day the vehicle or centre came into service, and the
+ * registers that have no onboarding column — MMRFs, vehicles, drivers — were
+ * therefore emptied for every period before the data was entered. A register
+ * recorded today would read "—" for last month while BWGs, which do carry an
+ * onboarding date, read normally. A row with no onboarding date is counted
+ * throughout instead.
  */
 export function existingBy(rows, range) {
   if (!range?.to) return rows;
 
   return (rows || []).filter((row) => {
-    const stamp = parseDate(row.Onboarding_Date) || parseDate(row.Created_On);
-    return !stamp || stamp <= range.to;
+    const onboarded = parseDate(row.Onboarding_Date);
+    return !onboarded || onboarded <= range.to;
   });
 }
 

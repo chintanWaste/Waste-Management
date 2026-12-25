@@ -110,6 +110,9 @@ export const SETTING = {
   documentExpiryWarnDays: "documentExpiryWarnDays",
   certificatePendingDays: "certificatePendingDays",
   deletedItemsRetentionDays: "deletedItemsRetentionDays",
+  // Printed under the signature line of every PDF (Annex D).
+  authorisedSignatoryName: "authorisedSignatoryName",
+  authorisedSignatoryDesignation: "authorisedSignatoryDesignation",
 };
 
 /** Yes / No is a boolean, not a configurable list. */

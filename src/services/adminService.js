@@ -285,6 +285,23 @@ export async function requestApproval({
 }
 
 /**
+ * Close one alert from the Alerts tab (section 6.4).
+ *
+ * Only alerts that were recorded can be closed. The dashboard works most of
+ * its alerts out from the records themselves, and those clear when the thing
+ * they are about is dealt with, so there is nothing to close.
+ */
+export async function closeAlert({ alertId, user }) {
+  requireWrite();
+
+  await updateRow(ALERTS.tab, ALERTS.idColumn, alertId, {
+    Status: "Closed",
+    Closed_By: user?.id || "",
+    Closed_On: new Date().toISOString(),
+  });
+}
+
+/**
  * Save an edit to an inward or dispatch entry, by whoever is making it.
  *
  * An Admin's or Super Admin's edit is written straight away; a Supervisor's

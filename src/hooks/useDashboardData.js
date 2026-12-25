@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { TABS, isDriveConfigured } from "../config/driveSchema";
+import { useSettings } from "../context/SettingsContext";
 import { readTab } from "../services/sheetsApi";
+import { deriveAlerts } from "../utils/alerts";
+import { NOT_REQUIRED, requirementsFromSettings } from "../utils/certificates";
 import * as m from "../utils/metrics";
 import { resolvePeriod } from "../utils/period";
 
@@ -8,7 +11,7 @@ import { resolvePeriod } from "../utils/period";
 const NEEDED = [
   "bwgs", "vendors", "mmrfs", "vehicles", "drivers",
   "inwardMmrf", "inwardRrr", "inwardBwg", "inwardSpecial",
-  "entryCategories", "dispatch", "dispatchLines",
+  "entryCategories", "bwgCharacterisation", "dispatch", "dispatchLines",
   "vendorCertificates", "alerts",
 ];
 
@@ -19,6 +22,7 @@ const EMPTY = Object.fromEntries(NEEDED.map((k) => [k, []]));
  * Nothing is hard-coded: an empty Sheet produces nulls, which render as "—".
  */
 export function useDashboardData(filters) {
+  const { number, rows: settings } = useSettings();
   const [sheets, setSheets] = useState(EMPTY);
   const [loading, setLoading] = useState(isDriveConfigured());
   const [error, setError] = useState("");
@@ -47,6 +51,30 @@ export function useDashboardData(filters) {
 
   useEffect(() => { load(false); }, [load]);
 
+  /** The days allowed before something counts as overdue (section 17.4). */
+  const thresholds = useMemo(
+    () => ({
+      documentExpiryWarnDays: number("documentExpiryWarnDays", 30),
+      categorisationPendingDays: number("categorisationPendingDays", 3),
+      characterisationPendingDays: number("characterisationPendingDays", 2),
+      certificatePendingDays: number("certificatePendingDays", 30),
+    }),
+    [number]
+  );
+
+  /*
+   * Vendor and material group pairs that have been answered "not required",
+   * so nothing is chased for them. The answers live in the Settings tab,
+   * which is already loaded for every screen.
+   */
+  const excusedGroups = useMemo(
+    () =>
+      requirementsFromSettings(settings)
+        .filter((r) => r.Requirement === NOT_REQUIRED)
+        .map((r) => `${r.Vendor_Code}|${r.Material_Group}`),
+    [settings]
+  );
+
   const metrics = useMemo(() => {
     const range = resolvePeriod(filters);
 
@@ -71,9 +99,12 @@ export function useDashboardData(filters) {
 
     /*
      * The registers are counted as they stood at the end of the period, so
-     * they answer the period like everything else on the screen: a vendor
-     * onboarded this month is not in last month's count. Anything with no
-     * date on it is counted throughout — see existingBy.
+     * they answer the period like everything else on the screen: a BWG or
+     * vendor onboarded this month is not in last month's count. The
+     * onboarding date alone decides that; a register that keeps no onboarding
+     * date — MMRFs, vehicles, drivers — is counted throughout, rather than
+     * being judged on the day its row happened to be typed in. See
+     * existingBy.
      */
     const asOf = (rows) => m.existingBy(rows, range);
     const bwgs = asOf(m.inArea(sheets.bwgs, filters.area));
@@ -107,17 +138,16 @@ export function useDashboardData(filters) {
         streams: m.streamsByMonth(sheets, scope),
         topBwgs: m.topBwgs(sheets, scope),
       },
-      alerts: sheets.alerts
-        .filter((a) => String(a.Status || "Open").toLowerCase() !== "closed")
-        .map((a) => ({
-          id: a.Alert_Id,
-          severity: (a.Severity || "info").toLowerCase(),
-          title: a.Title || a.Alert_Type,
-          message: a.Message,
-          raisedOn: a.Raised_On,
-        })),
+      /*
+       * Worked out from the records, not read from a tab of alerts somebody
+       * would have had to write. Alerts answer "now", so they are not held
+       * to the chosen period — see utils/alerts.js.
+       */
+      alerts: deriveAlerts({
+        sheets, thresholds, area: filters.area, excusedGroups,
+      }),
     };
-  }, [sheets, filters]);
+  }, [sheets, filters, thresholds, excusedGroups]);
 
   return { ...metrics, loading, error, reload: () => load(true) };
 }

@@ -26,6 +26,27 @@ export const countActive = (rows) =>
   rows.length ? rows.filter(isActive).length : null;
 
 /**
+ * The register as it stood at the end of a period.
+ *
+ * A vendor onboarded this month was not there last month, so counting it
+ * under "last month" overstates what the period actually had. Onboarding_Date
+ * is the date that matters where a register carries one; Created_On is when
+ * the record was made, and stands in where it does not.
+ *
+ * A row with neither — anything entered before those columns were filled in —
+ * is kept, because dropping it would report a register as empty for every
+ * past period purely for want of a date.
+ */
+export function existingBy(rows, range) {
+  if (!range?.to) return rows;
+
+  return (rows || []).filter((row) => {
+    const stamp = parseDate(row.Onboarding_Date) || parseDate(row.Created_On);
+    return !stamp || stamp <= range.to;
+  });
+}
+
+/**
  * Rows in one area. Rows with no Area column at all are kept: Vendors,
  * Vehicles and Drivers are not held against an area, so filtering by one
  * must not silently empty those registers.
@@ -357,19 +378,37 @@ export function diversionRate(diverted, collected) {
  * Certificate-required kg dispatched, minus kg certified (section 6.2).
  * MMRF dispatches are excluded — they are not tracked for certificates.
  */
-export function certificatesPending(dispatchLines, dispatch, vendorCertificates) {
+/**
+ * Certificate-required waste sent out in the period that has not come back
+ * certified.
+ *
+ * Both sides are measured over the same period — what was dispatched in it,
+ * against the certificates dated in it. Measuring one against all time made
+ * the figure the same whichever period was chosen, which is the one thing a
+ * dashboard card must not do.
+ */
+export function certificatesPending(dispatchLines, dispatch, vendorCertificates, scope = {}) {
   const tracked = new Set(
-    dispatch.filter((d) => isActive(d) && d.Source_Type !== "MMRF").map((d) => d.Dispatch_Code)
+    filterDispatch(dispatch, scope)
+      .filter((d) => d.Source_Type !== "MMRF")
+      .map((d) => d.Dispatch_Code)
   );
 
   const required = dispatchLines.filter(
     (l) => l.Certificate_Requirement === "Required" && tracked.has(l.Dispatch_Code)
   );
-  if (!required.length && !vendorCertificates.length) return null;
+  const certificates = (vendorCertificates || []).filter(
+    (c) => isActive(c) && (!scope.range || inPeriod(c.Certificate_Date, scope.range))
+  );
 
-  const dispatched = sum(required, "Quantity_Kg");
-  const certified = sum(vendorCertificates.filter(isActive), "Quantity_Certified_Kg");
-  return Math.max(0, dispatched - certified);
+  // Nothing went out and nothing came back: the period has no figure to show,
+  // which is a dash rather than a zero.
+  if (!required.length && !certificates.length) return null;
+
+  return Math.max(
+    0,
+    sum(required, "Quantity_Kg") - sum(certificates, "Quantity_Certified_Kg")
+  );
 }
 
 /* --------------------------------------------------------------- stock */

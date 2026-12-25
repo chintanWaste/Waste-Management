@@ -36,6 +36,11 @@ export function TextInput({ label, required, error, hint, ...rest }) {
  * When the list is empty the control says so rather than looking broken —
  * an empty dropdown almost always means the Settings row is missing.
  */
+/**
+ * `placeholder` can be false for a dropdown that always holds a value — a
+ * period, say. Otherwise its empty first option sits above a real option
+ * saying the same thing, and the list reads as though it repeats itself.
+ */
 export function SelectInput({
   label, required, error, hint, options = [],
   placeholder = "Select…", emptyHint, ...rest
@@ -54,7 +59,9 @@ export function SelectInput({
         {...rest}
         disabled={rest.disabled || empty}
       >
-        <option value="">{empty ? "No options available" : placeholder}</option>
+        {(empty || placeholder !== false) && (
+          <option value="">{empty ? "No options available" : placeholder}</option>
+        )}
         {options.map((opt) => {
           const value = typeof opt === "string" ? opt : opt.value;
           const text = typeof opt === "string" ? opt : opt.label;

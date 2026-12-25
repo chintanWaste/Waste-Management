@@ -69,18 +69,26 @@ export function useDashboardData(filters) {
     const dispatched = m.dispatchTotals(sheets, scope);
     const stock = m.currentStock(sheets, { ...scope, range: asAt });
 
-    // The registers carry no date to measure a period against, so they stay
-    // current totals and follow the area filter only.
-    const bwgs = m.inArea(sheets.bwgs, filters.area);
-    const mmrfs = m.inArea(sheets.mmrfs, filters.area);
+    /*
+     * The registers are counted as they stood at the end of the period, so
+     * they answer the period like everything else on the screen: a vendor
+     * onboarded this month is not in last month's count. Anything with no
+     * date on it is counted throughout — see existingBy.
+     */
+    const asOf = (rows) => m.existingBy(rows, range);
+    const bwgs = asOf(m.inArea(sheets.bwgs, filters.area));
+    const mmrfs = asOf(m.inArea(sheets.mmrfs, filters.area));
+    const vendors = asOf(sheets.vendors);
+    const vehicles = asOf(sheets.vehicles);
+    const drivers = asOf(sheets.drivers);
 
     return {
       range,
       summary: {
         bwgs: { total: m.countActive(bwgs), byArea: m.countBy(bwgs, "Area") },
-        vendors: { total: m.countActive(sheets.vendors), byType: m.countBy(sheets.vendors, "Vendor_Type") },
+        vendors: { total: m.countActive(vendors), byType: m.countBy(vendors, "Vendor_Type") },
         mmrfs: { total: m.countActive(mmrfs), byArea: m.countBy(mmrfs, "Area") },
-        fleet: { vehicles: m.countActive(sheets.vehicles), drivers: m.countActive(sheets.drivers) },
+        fleet: { vehicles: m.countActive(vehicles), drivers: m.countActive(drivers) },
         collected,
         collectedBySource: bySource,
         bwgByArea: m.bwgByArea(sheets.inwardBwg, scope),
@@ -90,7 +98,7 @@ export function useDashboardData(filters) {
         stockBySource: stock.bySource,
         diversion: m.diversionRate(dispatched.diverted, collected),
         certificatesPending: m.certificatesPending(
-          sheets.dispatchLines, sheets.dispatch, sheets.vendorCertificates
+          sheets.dispatchLines, sheets.dispatch, sheets.vendorCertificates, scope
         ),
       },
       charts: {

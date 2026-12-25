@@ -26,7 +26,7 @@ export default function DashboardFilters({ value, onChange, allowedSources }) {
         value={value.period}
         onChange={set("period")}
         options={PERIODS}
-        placeholder="This month"
+        placeholder={false}
       />
 
       {value.period === "custom" && (

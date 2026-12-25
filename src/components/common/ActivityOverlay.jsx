@@ -10,9 +10,9 @@ import { onSheetActivity } from "../../services/sheetsApi";
  * to say so for itself. It covers the page while it is up, which also stops a
  * second click landing on a form that is already saving.
  *
- * Saving outranks loading, because a write is the one worth waiting for. A
- * read on its own waits a moment before anything appears: most reads come
- * back quickly, and a loader that flashes on every tab change is noise.
+ * A write raises it at once; a read waits a moment first, because most reads
+ * come back quickly and a loader that flashes on every tab change is noise.
+ * Either way it is the same spinner, with nothing written on it.
  */
 export default function ActivityOverlay() {
   const [state, setState] = useState({ reading: 0, writing: 0, busy: false });
@@ -35,13 +35,16 @@ export default function ActivityOverlay() {
   if (!saving && !(waiting && slowRead)) return null;
 
   return (
-    <div className="loading" role="status" aria-live="polite">
+    <div
+      className="loading"
+      role="status"
+      aria-live="polite"
+      // Nothing is written on it, so the word lives here instead — a screen
+      // reader still hears which of the two is happening.
+      aria-label={saving ? "Saving" : "Loading"}
+    >
       <div className="loading__box">
         <span className="loading__spinner" aria-hidden="true" />
-        <span className="loading__label">{saving ? "Saving…" : "Loading…"}</span>
-        <span className="loading__hint">
-          {saving ? "Writing to the Google Sheet" : "Reading from the Google Sheet"}
-        </span>
       </div>
     </div>
   );

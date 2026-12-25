@@ -114,9 +114,15 @@ export default function Modal({
         <div className="modal__body">{children}</div>
 
         {busy && (
-          <div className="modal__busy" role="status" aria-live="polite">
+          <div
+            className="modal__busy"
+            role="status"
+            aria-live="polite"
+            // The spinner is the whole of it; what it is doing is read out
+            // rather than written on the dialog.
+            aria-label={busyText}
+          >
             <Spinner />
-            <div className="modal__busy-text">{busyText}</div>
           </div>
         )}
       </div>

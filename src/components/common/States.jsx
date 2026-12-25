@@ -8,11 +8,13 @@ export function Spinner() {
   return <div className="spinner" role="status" aria-label="Loading" />;
 }
 
+/** `text` is no longer written out; it names the spinner for a screen reader. */
 export function Loading({ text = "Loading…" }) {
   return (
     <div className="state">
-      <Spinner />
-      <div className="state__text" style={{ marginTop: 10 }}>{text}</div>
+      <div role="status" aria-label={text}>
+        <Spinner />
+      </div>
     </div>
   );
 }

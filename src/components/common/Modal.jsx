@@ -27,6 +27,29 @@ export default function Modal({
   const panelRef = useRef(null);
   const returnFocusTo = useRef(null);
 
+  /*
+   * Escape and the backdrop read these, and both change on every render of
+   * whatever opened the dialog: onClose is written inline at nearly every
+   * call site, and busy flips with a save. Held as refs, they can change
+   * without the effect below having to run again.
+   */
+  const onCloseRef = useRef(onClose);
+  const busyRef = useRef(busy);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+    busyRef.current = busy;
+  });
+
+  /*
+   * Opening the dialog is what this effect is for, so opening is all it
+   * depends on.
+   *
+   * It used to depend on onClose as well, which is a new function on every
+   * render of the form behind it — so every keystroke in a field tore the
+   * effect down and set it up again, and setting it up moves the cursor to
+   * the first control. Typing a quantity jumped to the certificate number
+   * after one character.
+   */
   useEffect(() => {
     if (!open) return undefined;
 
@@ -38,7 +61,7 @@ export default function Modal({
     const onKeyDown = (event) => {
       if (event.key === "Escape") {
         event.stopPropagation();
-        if (!busy) onClose?.();
+        if (!busyRef.current) onCloseRef.current?.();
         return;
       }
       if (event.key !== "Tab") return;
@@ -76,7 +99,7 @@ export default function Modal({
       clearTimeout(timer);
       returnFocusTo.current?.focus?.();
     };
-  }, [open, onClose, busy]);
+  }, [open]);
 
   if (!open) return null;
 

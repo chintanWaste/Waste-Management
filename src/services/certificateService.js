@@ -63,6 +63,27 @@ export async function setCertificateRequirement({
   return answer;
 }
 
+/**
+ * Clear the answer, so the group is asked about again.
+ *
+ * The answer lives in a Settings row, and a Settings row cannot be taken out
+ * of the Sheet from here, so the answer is emptied instead. An empty value is
+ * read back as no answer at all, which is exactly the state the group was in
+ * before anyone answered it.
+ */
+export async function clearCertificateRequirement({ vendorCode, materialGroup, user }) {
+  requireWrite();
+
+  await saveSetting({
+    key: requirementKey(vendorCode, materialGroup),
+    value: "",
+    description:
+      `Does ${vendorCode} have to certify ${materialGroup}? Answered on the ` +
+      "Certificates screen.",
+    user,
+  });
+}
+
 /* --------------------------------------- 15.1  certificates from a vendor */
 
 export async function addVendorCertificate({
@@ -135,6 +156,98 @@ export async function addVendorCertificate({
   });
 
   return id;
+}
+
+/**
+ * Correct a certificate already recorded (section 15.1).
+ *
+ * The same rules as recording one, with the certificate's own quantity given
+ * back before the pending figure is checked — otherwise no certificate could
+ * ever be re-saved, its own kg having already been counted as certified. The
+ * quantity cannot drop below what diversion certificates have drawn from it,
+ * and the PDF is replaced only when a new one is chosen.
+ */
+export async function updateVendorCertificate({
+  certificateId, values, file, certificateGroups, user,
+}) {
+  requireWrite();
+
+  const [certificates, dispatch, dispatchLines, settings, diversions] = await Promise.all([
+    readTab(VENDOR_CERTIFICATES.tab).catch(() => []),
+    readTab("Dispatch").catch(() => []),
+    readTab("Dispatch_Lines").catch(() => []),
+    readTab(SETTINGS.tab).catch(() => []),
+    readTab(DIVERSION_CERTIFICATES.tab).catch(() => []),
+  ]);
+
+  const current = certificates.find((c) => c.Certificate_Id === certificateId);
+  if (!current) throw new Error("That certificate no longer exists.");
+
+  const vendorCode = current.Vendor_Code;
+  const materialGroup = current.Material_Group;
+
+  // Certificate number stays unique per vendor — this one aside.
+  const clash = certificates.find(
+    (c) =>
+      c.Certificate_Id !== certificateId &&
+      c.Vendor_Code === vendorCode &&
+      String(c.Certificate_Number || "").trim().toLowerCase() ===
+        values.Certificate_Number.trim().toLowerCase() &&
+      String(c.Status || "").toLowerCase() !== "deleted"
+  );
+  if (clash) {
+    throw new Error(`${vendorCode} already has a certificate numbered ${values.Certificate_Number}.`);
+  }
+
+  const quantity = Number(values.Quantity_Certified_Kg);
+  if (!(quantity > 0)) throw new Error("Give the quantity certified.");
+
+  const used = certificateUsage(certificateId, diversions);
+  if (quantity < used - 0.005) {
+    throw new Error(
+      `${used.toFixed(2)} kg of this certificate has been issued as diversion ` +
+        "certificates, so it cannot be reduced below that."
+    );
+  }
+
+  const rows = certificateRows({
+    vendorCode, dispatch, dispatchLines, certificates, certificateGroups,
+    requirements: requirementsFromSettings(settings),
+  });
+  const row = rows.find((r) => r.group === materialGroup);
+
+  if (row && !row.required) {
+    throw new Error(
+      `${materialGroup} is marked as not requiring a certificate from ${vendorCode}. ` +
+        "Set it back to Required before changing one."
+    );
+  }
+
+  // Its own kg are already counted as certified, so they are free to keep.
+  const ceiling = (row?.pending ?? 0) + Number(current.Quantity_Certified_Kg || 0);
+  if (quantity > ceiling + 0.005) {
+    throw new Error(
+      `Only ${ceiling.toFixed(2)} kg of ${materialGroup} can be certified for ${vendorCode}.`
+    );
+  }
+
+  const fileId = file
+    ? await uploadFile(file, {
+        folder: "Documents",
+        name: `${vendorCode}_${values.Certificate_Number}.pdf`.replace(/[\\/:*?"<>|]/g, "-"),
+      })
+    : current.Certificate_File_Id;
+
+  await updateRow(VENDOR_CERTIFICATES.tab, VENDOR_CERTIFICATES.idColumn, certificateId, {
+    Certificate_Number: values.Certificate_Number.trim(),
+    Certificate_Date: values.Certificate_Date,
+    Quantity_Certified_Kg: Number(quantity.toFixed(2)),
+    Quantity_Used_Kg: Number(used.toFixed(2)),
+    Quantity_Remaining_Kg: Number((quantity - used).toFixed(2)),
+    Certificate_File_Id: fileId,
+    Updated_By: user?.id || "",
+    Updated_On: new Date().toISOString(),
+  });
 }
 
 /**

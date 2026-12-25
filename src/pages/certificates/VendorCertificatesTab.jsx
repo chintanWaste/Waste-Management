@@ -1,19 +1,23 @@
 import { useMemo, useState } from "react";
-import { ExternalLink, Layers, Plus, Trash2 } from "lucide-react";
+import { ExternalLink, Layers, Plus } from "lucide-react";
 import Badge from "../../components/common/Badge";
 import Button from "../../components/common/Button";
 import Card from "../../components/common/Card";
+import ConfirmDialog from "../../components/common/ConfirmDialog";
 import Modal from "../../components/common/Modal";
 import DataTable from "../../components/common/DataTable";
+import RecordDetails from "../../components/common/RecordDetails";
+import { rowActionsColumn } from "../../components/common/rowActions";
 import { SelectInput } from "../../components/common/Field";
 import { Banner, EmptyState } from "../../components/common/States";
+import { isWriteConfigured } from "../../config/driveSchema";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
 import { useCategories } from "../../hooks/useCategories";
 import { active } from "../../hooks/useSheets";
 import { viewUrl } from "../../services/drive";
 import {
-  deleteVendorCertificate, setCertificateRequirement,
+  clearCertificateRequirement, deleteVendorCertificate, setCertificateRequirement,
 } from "../../services/certificateService";
 import {
   certificateRows, certificatesWithRemaining, NOT_REQUIRED, REQUIRED,
@@ -21,6 +25,7 @@ import {
 } from "../../utils/certificates";
 import { date, kg } from "../../utils/format";
 import AddCertificateModal from "./AddCertificateModal";
+import EditCertificateModal from "./EditCertificateModal";
 
 /** Section 15.1 — vendor certificate tracking. */
 export default function VendorCertificatesTab({ data, reload, loading, error }) {
@@ -47,6 +52,13 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
   const [chosen, setChosen] = useState({});
   // The material group whose question is on screen, waiting for an answer.
   const [asking, setAsking] = useState(null);
+
+  const canWrite = isWriteConfigured();
+  // The rows of "Certificates Received" being viewed, edited and deleted.
+  const [viewing, setViewing] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const [confirming, setConfirming] = useState(null);
+  const [removing, setRemoving] = useState("");
 
   const vendorName = useMemo(
     () => Object.fromEntries(data.vendors.map((v) => [v.Vendor_Code, v.Vendor_Name])),
@@ -142,15 +154,64 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
     return [...decisions, ...certificates];
   }, [data.vendorCertificates, data.diversionCertificates, rows, vendorCode]);
 
-  const remove = async (certificate) => {
-    if (!window.confirm(`Delete certificate ${certificate.Certificate_Number}?`)) return;
+  /** The group row behind a received line, for what it may be raised to. */
+  const groupRow = (certificate) =>
+    certificate && certificate.Vendor_Code === vendorCode
+      ? rows.find((r) => r.group === certificate.Material_Group)
+      : null;
+
+  /**
+   * Delete a received line.
+   *
+   * The two kinds of line are deleted in different places: a certificate is
+   * taken out of the certificates tab, while an excused group is an answer
+   * held in Settings, and clearing it puts the group back to being asked
+   * about rather than leaving it excused with no record of why.
+   */
+  const remove = async (row) => {
+    setRemoving(row.Certificate_Id);
     try {
-      await deleteVendorCertificate({ certificateId: certificate.Certificate_Id, user });
-      toast.success(`Certificate ${certificate.Certificate_Number} deleted`);
+      if (row.decision) {
+        await clearCertificateRequirement({
+          vendorCode: row.Vendor_Code, materialGroup: row.Material_Group, user,
+        });
+        toast.success(
+          `${row.Material_Group} is being asked about again`,
+          "The answer has been cleared, so a certificate can be required for it."
+        );
+      } else {
+        await deleteVendorCertificate({ certificateId: row.Certificate_Id, user });
+        toast.success(`Certificate ${row.Certificate_Number} deleted`);
+      }
+      setConfirming(null);
       reload();
     } catch (err) {
-      toast.error("Could not delete the certificate", err.message);
+      toast.error("Could not delete it", err.message);
+    } finally {
+      setRemoving("");
     }
+  };
+
+  /**
+   * Edit a received line.
+   *
+   * An excused group has nothing to correct but the answer itself, so Edit
+   * asks the question again — answering Required carries straight on to the
+   * certificate, as it does on the group table above.
+   */
+  const edit = (row) => {
+    if (!row.decision) { setEditing(row); return; }
+
+    const group = groupRow(row);
+    if (!group) {
+      toast.error(
+        "Choose the vendor first",
+        "The answer is changed from the material group table for that vendor."
+      );
+      return;
+    }
+    setViewing(null);
+    setAsking(group);
   };
 
   return (
@@ -346,7 +407,9 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
                   ) : "—",
               },
               {
-                key: "actions", header: "", sortable: false,
+                key: "status", header: "Status", sortable: false,
+                exportValue: (r) =>
+                  r.decision ? "Excused" : r.used > 0 ? "Partly used" : "Active",
                 render: (r) =>
                   r.decision ? (
                     <span
@@ -360,13 +423,25 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
                       Excused
                     </span>
                   ) : r.used > 0 ? (
-                    <span className="u-small u-muted" title="Used by a diversion certificate">Locked</span>
+                    <span className="u-small u-muted" title="Used by a diversion certificate">
+                      Partly used
+                    </span>
                   ) : (
-                    <button className="btn btn--ghost btn--sm" onClick={() => remove(r)}>
-                      <Trash2 size={13} aria-hidden="true" />
-                    </button>
+                    <span className="u-small u-muted">Active</span>
                   ),
               },
+              rowActionsColumn({
+                idKey: "Certificate_Id",
+                canWrite,
+                busyId: removing,
+                labelFor: (r) =>
+                  r.decision
+                    ? `the answer for ${r.Material_Group}`
+                    : `certificate ${r.Certificate_Number}`,
+                onView: setViewing,
+                onEdit: edit,
+                onDelete: setConfirming,
+              }),
             ]}
           />
         </Card>
@@ -405,6 +480,105 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
           </Button>
         </div>
       </Modal>
+
+      <Modal
+        open={Boolean(viewing)}
+        title={
+          viewing?.decision
+            ? `${viewing.Material_Group} — no certificate required`
+            : `Certificate ${viewing?.Certificate_Number || ""}`
+        }
+        subtitle={
+          viewing
+            ? `${viewing.Vendor_Code} — ${vendorName[viewing.Vendor_Code] || "Unknown"}`
+            : ""
+        }
+        size="md"
+        onClose={() => setViewing(null)}
+      >
+        {viewing?.decision ? (
+          <>
+            <Banner tone="info">
+              {`${viewing.Material_Group} dispatched to ${viewing.Vendor_Code} is recorded as `}
+              not requiring a processing certificate, so none is pending and none can be
+              added against it.
+            </Banner>
+            <div className="formgrid" style={{ marginTop: 16 }}>
+              <div>
+                <div className="u-small u-muted">Material group</div>
+                <div style={{ marginTop: 2 }}>{viewing.Material_Group}</div>
+              </div>
+              <div>
+                <div className="u-small u-muted">Answered on</div>
+                <div style={{ marginTop: 2 }}>
+                  {viewing.Certificate_Date ? date(viewing.Certificate_Date) : "—"}
+                </div>
+              </div>
+              <div>
+                <div className="u-small u-muted">Answered by</div>
+                <div style={{ marginTop: 2 }}>{viewing.decidedBy || "—"}</div>
+              </div>
+            </div>
+          </>
+        ) : (
+          <RecordDetails
+            tab="Vendor_Certificates"
+            row={viewing}
+            hide={["Certificate_Id", "Vendor_Code"]}
+          />
+        )}
+        <div className="formactions">
+          <Button variant="secondary" onClick={() => setViewing(null)}>Close</Button>
+          {viewing && canWrite && (
+            <Button onClick={() => { const row = viewing; setViewing(null); edit(row); }}>
+              Edit
+            </Button>
+          )}
+        </div>
+      </Modal>
+
+      <EditCertificateModal
+        open={Boolean(editing)}
+        key={editing?.Certificate_Id}
+        certificate={editing}
+        vendorName={vendorName[editing?.Vendor_Code]}
+        maxQuantity={
+          editing && groupRow(editing)
+            ? Number((groupRow(editing).pending + Number(editing.total || 0)).toFixed(2))
+            : undefined
+        }
+        certificateGroups={certificateGroups}
+        onClose={() => setEditing(null)}
+        onSaved={() => { setEditing(null); reload(); }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(confirming)}
+        title={confirming?.decision ? "Clear this answer?" : "Delete this certificate?"}
+        subtitle={
+          confirming
+            ? confirming.decision
+              ? `${confirming.Material_Group} · ${confirming.Vendor_Code}`
+              : `${confirming.Certificate_Number} · ${confirming.Material_Group}`
+            : ""
+        }
+        message={
+          confirming?.decision
+            ? "The group goes back to being asked about, and a certificate can be required for it again."
+            : `${confirming?.Certificate_Number || "This certificate"} will be removed from the vendor's certificates.`
+        }
+        note={
+          confirming && !confirming.decision && confirming.used > 0
+            ? `${kg(confirming.used)} of this certificate has been issued as diversion certificates. Cancel those certificates first.`
+            : ""
+        }
+        confirmLabel={confirming?.decision ? "Clear the answer" : "Delete"}
+        confirmDisabled={Boolean(confirming && !confirming.decision && confirming.used > 0)}
+        busy={Boolean(removing)}
+        busyText="Deleting…"
+        onConfirm={() => remove(confirming)}
+        onCancel={() => setConfirming(null)}
+      />
 
       <AddCertificateModal
         open={Boolean(adding)}

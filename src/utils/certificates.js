@@ -120,10 +120,15 @@ export function requirementsFromSettings(settings = []) {
     const split = rest.indexOf(":");
     if (split < 1) continue;
 
+    // An answer that has been cleared leaves its row behind with nothing in
+    // it. That is no answer, and the group goes back to being asked about.
+    const value = String(row.Setting_Value || "").trim();
+    if (!value) continue;
+
     out.push({
       Vendor_Code: rest.slice(0, split),
       Material_Group: rest.slice(split + 1),
-      Requirement: String(row.Setting_Value || "").trim(),
+      Requirement: value,
       Remark: "",
       Status: "Active",
       Updated_By: row.Updated_By || "",

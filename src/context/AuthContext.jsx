@@ -3,6 +3,7 @@ import {
 } from "react";
 import { ROLES, roleReaches } from "../config/appConfig";
 import * as authService from "../services/authService";
+import { setAuditUser } from "../services/sheetsApi";
 
 const AuthContext = createContext(null);
 
@@ -44,6 +45,13 @@ export function AuthProvider({ children }) {
 
     return () => { cancelled = true; };
   }, []);
+
+  /*
+   * The audit log records who made each change, and the writes go through
+   * sheetsApi, which has no way to ask React who is signed in. Handing the
+   * session over as it changes is what lets every write carry a name.
+   */
+  useEffect(() => { setAuditUser(user); }, [user]);
 
   const value = useMemo(() => {
     const role = user?.role || "";

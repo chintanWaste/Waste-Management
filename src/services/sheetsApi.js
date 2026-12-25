@@ -8,8 +8,9 @@
 
 import Papa from "papaparse";
 import {
-  columnsOf, DRIVE, WRITE_NOT_CONFIGURED, isDriveConfigured, isWriteConfigured,
-  sheetCsvUrl, sheetExportUrl, sheetTabListUrl, writeEndpoint, writeUrlProblem,
+  AUDIT_LOG, columnsOf, DRIVE, TAB_BY_NAME, WRITE_NOT_CONFIGURED,
+  isDriveConfigured, isWriteConfigured, sheetCsvUrl, sheetExportUrl,
+  sheetTabListUrl, writeEndpoint, writeUrlProblem,
 } from "../config/driveSchema";
 
 const cache = new Map(); // tabName -> { at, rows }
@@ -249,10 +250,133 @@ async function callApi(action, payload) {
   return data;
 }
 
+/* ----------------------------------------------------- the audit log */
+
+/*
+ * Section 4.8 — every create, edit, approval, delete and restore, with the
+ * user, the time and the values.
+ *
+ * Written here rather than in each of the dozen services, because every
+ * write in the application already comes through this file: a screen that
+ * forgets to log is then impossible, and a service added later is covered
+ * without anyone remembering to. The Audit_Log tab was read by the
+ * Administration screen but written by nothing at all, so the log was empty
+ * however much work had been done.
+ *
+ * A failed log never fails the write it describes. The record the user asked
+ * for matters more than the note about it, and an Audit_Log tab that is
+ * missing (the Apps Script lays it out on first use) must not stop work.
+ */
+
+let auditUser = null;
+
+/** Who is signed in, for the log. Set by AuthContext as the session changes. */
+export function setAuditUser(user) {
+  auditUser = user ? { id: user.id || "", name: user.name || "" } : null;
+}
+
+/** Columns every write stamps for itself; they say nothing about the change. */
+const STAMPS = new Set([
+  "Created_By", "Created_On", "Updated_By", "Updated_On",
+]);
+
+const STATUS_ACTION = {
+  active: "Activate",
+  inactive: "Deactivate",
+  deleted: "Delete",
+};
+
+/**
+ * What an update is, in the words the Audit Log screen colours by.
+ *
+ * A patch that only moves Status is an activation, a deactivation or a
+ * delete; a decision on an approval is an approval or a rejection; anything
+ * else is an edit.
+ */
+function actionForPatch(patch) {
+  const fields = Object.keys(patch || {}).filter((k) => !STAMPS.has(k));
+
+  if (fields.length === 1 && fields[0] === "Status") {
+    return STATUS_ACTION[String(patch.Status || "").toLowerCase()] || "Edit";
+  }
+  if (patch?.Decision) {
+    return /reject/i.test(String(patch.Decision)) ? "Reject" : "Approve";
+  }
+  if (patch?.Restored_On) return "Restore";
+  return "Edit";
+}
+
+let logCount = 0;
+
+const logId = () =>
+  `LG${Date.now().toString(36).toUpperCase()}${(logCount++ % 1296).toString(36).toUpperCase()}`;
+
+/** A cell of the log holds a value, not a document. */
+const short = (value) => {
+  const text = String(value ?? "").trim();
+  return text.length > 300 ? `${text.slice(0, 297)}…` : text;
+};
+
+/**
+ * The row as it was last read, for the "from" side of an edit.
+ *
+ * Only the cached copy is consulted — the one the screen is looking at. Going
+ * back to the Sheet for it would put a read in front of every save, and the
+ * cache is almost always warm, since a row can hardly be edited without
+ * having been shown first. With no cached copy the old values are left blank
+ * rather than the edit going unlogged.
+ */
+function cachedRow(tabName, idColumn, id) {
+  const entry = cache.get(tabName);
+  if (!entry) return null;
+  return entry.rows.find((r) => String(r[idColumn]) === String(id)) || null;
+}
+
+/** Write the log rows for one change, never letting it break the change. */
+async function logChange(tabName, rows) {
+  // The log is not itself logged, and nothing is written for a no-op.
+  if (!rows.length || tabName === AUDIT_LOG.tab) return;
+
+  const stamped = rows.map((row) => ({
+    Log_Id: logId(),
+    Timestamp: new Date().toISOString(),
+    User_Id: auditUser?.id || "",
+    User_Name: auditUser?.name || "",
+    Record_Type: tabName,
+    Field_Changed: "",
+    Old_Value: "",
+    New_Value: "",
+    Remark: "",
+    ...row,
+  }));
+
+  try {
+    await callApi("appendMany", {
+      tab: AUDIT_LOG.tab,
+      rows: stamped,
+      headers: columnsOf(AUDIT_LOG.tab),
+    });
+    invalidate(AUDIT_LOG.tab);
+  } catch {
+    // Said nothing, changed nothing: the write it describes already happened.
+  }
+}
+
+/* ------------------------------------------------------------- writing */
+
+const idOf = (tabName, row) => {
+  const idColumn = TAB_BY_NAME[tabName]?.idColumn;
+  return idColumn ? String(row?.[idColumn] ?? "") : "";
+};
+
 /** Append one row to a tab. `row` is keyed by column name. */
 export async function appendRow(tabName, row) {
   const out = await callApi("append", { tab: tabName, row, headers: columnsOf(tabName) });
   invalidate(tabName);
+  await logChange(tabName, [{
+    Action: "Create",
+    Record_Ref_Id: idOf(tabName, row),
+  }]);
   return out;
 }
 
@@ -262,13 +386,39 @@ export async function appendRows(tabName, rows) {
     tab: tabName, rows, headers: columnsOf(tabName),
   });
   invalidate(tabName);
+
+  // Logged as the one act it was — a hundred category lines are one
+  // categorisation, and a line each would bury every other entry in the log.
+  await logChange(tabName, rows.length ? [{
+    Action: "Create",
+    Record_Ref_Id: rows.length === 1 ? idOf(tabName, rows[0]) : "",
+    New_Value: `${rows.length} row${rows.length === 1 ? "" : "s"}`,
+  }] : []);
   return out;
 }
 
 /** Update the row whose id column matches `id`. */
 export async function updateRow(tabName, idColumn, id, patch) {
+  const before = cachedRow(tabName, idColumn, id);
+
   const out = await callApi("update", { tab: tabName, idColumn, id, row: patch });
   invalidate(tabName);
+
+  const action = actionForPatch(patch);
+  const changed = Object.keys(patch || {}).filter(
+    (field) => !STAMPS.has(field) && (!before || short(before[field]) !== short(patch[field]))
+  );
+
+  await logChange(
+    tabName,
+    changed.map((field) => ({
+      Action: action,
+      Record_Ref_Id: String(id),
+      Field_Changed: field,
+      Old_Value: before ? short(before[field]) : "",
+      New_Value: short(patch[field]),
+    }))
+  );
   return out;
 }
 
@@ -276,6 +426,11 @@ export async function updateRow(tabName, idColumn, id, patch) {
 export async function deleteRow(tabName, idColumn, id, context = {}) {
   const out = await callApi("delete", { tab: tabName, idColumn, id, context });
   invalidate();
+  await logChange(tabName, [{
+    Action: "Delete",
+    Record_Ref_Id: String(id),
+    Remark: short(context?.reason || ""),
+  }]);
   return out;
 }
 

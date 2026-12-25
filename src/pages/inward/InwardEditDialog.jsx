@@ -5,7 +5,9 @@ import Modal from "../../components/common/Modal";
 import PhotoUpload from "../../components/common/PhotoUpload";
 import { SelectInput, TextInput } from "../../components/common/Field";
 import { Banner } from "../../components/common/States";
+import { SETTING } from "../../config/appConfig";
 import { useAuth } from "../../context/AuthContext";
+import { useSettings } from "../../context/SettingsContext";
 import { useToast } from "../../context/ToastContext";
 import {
   SUPERVISOR_EDIT_DAYS, saveEntryEdit, withinSupervisorEditWindow,
@@ -19,8 +21,9 @@ import CategorySheet from "./CategorySheet";
  * Edit one inward entry — sections 3.3 and 12.4.
  *
  * A Super Admin's change is written immediately. A Supervisor's is saved as a
- * pending approval, and only within three days of the entry being created;
- * the entry keeps its original values until a Super Admin decides.
+ * pending approval, and only within the edit window set in Settings — three
+ * days unless that says otherwise; the entry keeps its original values until
+ * a Super Admin decides.
  *
  * `fields` are the columns besides the total that this source lets an editor
  * change — the collection date, the vehicle, the area and so on. A caller that
@@ -53,6 +56,7 @@ export default function InwardEditDialog({
   onClose,
 }) {
   const { user, isAdmin } = useAuth();
+  const { number } = useSettings();
   const toast = useToast();
 
   const originalTotal = Number(row?.[quantityField] ?? 0);
@@ -101,7 +105,9 @@ export default function InwardEditDialog({
   // per date; it is given the values as they would be saved.
   const clash = validate?.({ ...row, ...values, [quantityField]: String(nextTotal) }) || "";
 
-  const inWindow = isAdmin || withinSupervisorEditWindow(row);
+  // Settings decides how long the window is; the constant is only its default.
+  const editWindowDays = number(SETTING.supervisorEditWindowDays, SUPERVISOR_EDIT_DAYS);
+  const inWindow = isAdmin || withinSupervisorEditWindow(row, editWindowDays);
   const needsCategories = categorised && totalChanged;
   const canSubmit =
     inWindow && totalValid && changed && !missing && !photosMissing && !clash && !saving;
@@ -131,6 +137,7 @@ export default function InwardEditDialog({
         newValues,
         categories,
         appliesDirectly: isAdmin,
+        editWindowDays,
         user,
       });
 
@@ -167,7 +174,7 @@ export default function InwardEditDialog({
       {!inWindow && (
         <div style={{ marginBottom: 16 }}>
           <Banner tone="warn">
-            This entry was created more than {SUPERVISOR_EDIT_DAYS} days ago
+            This entry was created more than {editWindowDays} days ago
             {row?.Created_On ? ` (on ${date(row.Created_On)})` : ""}, so it can no longer
             be edited. Ask a Super Admin to make the change.
           </Banner>

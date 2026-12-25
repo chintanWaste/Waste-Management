@@ -149,7 +149,13 @@ export async function resetUserPassword({ userId }) {
 
 /* -------------------------------------------------------- 17.2 approvals */
 
-/** How many days after creation a Supervisor may still edit an entry (3.2). */
+/**
+ * How many days after creation a Supervisor may still edit an entry (3.2).
+ *
+ * The fallback only. Settings carries supervisorEditWindowDays, and the
+ * screens pass whatever it says — raising it there had no effect while this
+ * number was the only one anybody read.
+ */
 export const SUPERVISOR_EDIT_DAYS = 3;
 
 /**
@@ -313,6 +319,7 @@ export async function closeAlert({ alertId, user }) {
  */
 export async function saveEntryEdit({
   tab, recordId, record, newValues, categories, appliesDirectly, user,
+  editWindowDays = SUPERVISOR_EDIT_DAYS,
 }) {
   requireWrite();
 
@@ -337,9 +344,9 @@ export async function saveEntryEdit({
     return { applied: true };
   }
 
-  if (!withinSupervisorEditWindow(record)) {
+  if (!withinSupervisorEditWindow(record, editWindowDays)) {
     throw new Error(
-      `${recordId} was created more than ${SUPERVISOR_EDIT_DAYS} days ago, so it can no ` +
+      `${recordId} was created more than ${editWindowDays} days ago, so it can no ` +
         "longer be edited. Ask a Super Admin to make the change."
     );
   }

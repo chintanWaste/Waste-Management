@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { ExternalLink, Plus, Trash2 } from "lucide-react";
+import Badge from "../../components/common/Badge";
 import Button from "../../components/common/Button";
 import Card from "../../components/common/Card";
 import DataTable from "../../components/common/DataTable";
@@ -30,9 +31,19 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [adding, setAdding] = useState(null);
-  // The material group whose Required / Not required answer is being written,
-  // so that one dropdown is held while the sheet catches up.
+  // The material group whose answer is being written, so that one dropdown is
+  // held while the sheet catches up.
   const [answering, setAnswering] = useState("");
+  /*
+   * The answers given on this screen, by material group.
+   *
+   * A write is read back from a CSV endpoint that can go on serving the copy
+   * it already has for a minute, so re-reading the Sheet straight after
+   * saving can still answer with the old value — the dropdown then springs
+   * back to what it was, and the answer looks like it cannot be changed.
+   * What was chosen here wins until the Sheet agrees.
+   */
+  const [chosen, setChosen] = useState({});
 
   const vendorName = useMemo(
     () => Object.fromEntries(data.vendors.map((v) => [v.Vendor_Code, v.Vendor_Name])),
@@ -54,10 +65,17 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
       dispatchLines: data.dispatchLines,
       certificates: data.vendorCertificates,
       certificateGroups,
-      requirements: requirementsFromSettings(data.settings),
+      requirements: [
+        ...requirementsFromSettings(data.settings),
+        // Last wins, so this screen's own answers sit on top of the Sheet's.
+        ...Object.entries(chosen).map(([group, requirement]) => ({
+          Vendor_Code: vendorCode, Material_Group: group, Requirement: requirement,
+          Status: "Active",
+        })),
+      ],
       from, to,
     });
-  }, [vendorCode, data, certificateGroups, from, to]);
+  }, [vendorCode, data, certificateGroups, chosen, from, to]);
 
   /**
    * Answer whether this vendor has to certify a material group.
@@ -73,6 +91,7 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
       await setCertificateRequirement({
         vendorCode, materialGroup: row.group, requirement, user,
       });
+      setChosen((prev) => ({ ...prev, [row.group]: requirement }));
       toast.success(
         `${row.group} marked ${requirement.toLowerCase()}`,
         requirement === REQUIRED
@@ -87,10 +106,34 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
     }
   };
 
+  /**
+   * What has been received from the vendor, and what has been excused.
+   *
+   * A group answered "not required" produces no certificate ever, so the list
+   * would otherwise stay empty with nothing to say why. The answer is listed
+   * as a line of its own — in the table and in anything exported from it — so
+   * the record of the decision sits with the certificates it stands in for.
+   */
   const received = useMemo(() => {
     const all = certificatesWithRemaining(data.vendorCertificates, data.diversionCertificates);
-    return vendorCode ? all.filter((c) => c.Vendor_Code === vendorCode) : all;
-  }, [data.vendorCertificates, data.diversionCertificates, vendorCode]);
+    const certificates = vendorCode ? all.filter((c) => c.Vendor_Code === vendorCode) : all;
+
+    const decisions = rows
+      .filter((r) => !r.required)
+      .map((r) => ({
+        Certificate_Id: `NR-${vendorCode}-${r.group}`,
+        Certificate_Number: "Not required",
+        Certificate_Date: r.decidedOn || "",
+        Vendor_Code: vendorCode,
+        Material_Group: r.group,
+        Certificate_File_Id: "",
+        total: "", used: "", remaining: "",
+        decision: true,
+        decidedBy: r.decidedBy || "",
+      }));
+
+    return [...decisions, ...certificates];
+  }, [data.vendorCertificates, data.diversionCertificates, rows, vendorCode]);
 
   const remove = async (certificate) => {
     if (!window.confirm(`Delete certificate ${certificate.Certificate_Number}?`)) return;
@@ -108,7 +151,7 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
       <div className="filterbar">
         <SelectInput
           label="Vendor" value={vendorCode}
-          onChange={(e) => setVendorCode(e.target.value)}
+          onChange={(e) => { setVendorCode(e.target.value); setChosen({}); }}
           options={active(data.vendors).map((v) => ({
             value: v.Vendor_Code, label: `${v.Vendor_Code} — ${v.Vendor_Name}`,
           }))}
@@ -245,25 +288,44 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
         >
           <DataTable
             rows={received} loading={loading} error={error} onRetry={reload}
-            exportName="Vendor_Certificates" emptyText="No certificates recorded yet"
+            exportName="Vendor_Certificates"
+            emptyText="No certificates recorded, and no group excused from one"
             columns={[
               {
                 key: "Certificate_Number", header: "Certificate No.",
-                render: (r) => <span className="table__code">{r.Certificate_Number}</span>,
+                render: (r) =>
+                  r.decision ? (
+                    <Badge>Not required</Badge>
+                  ) : (
+                    <span className="table__code">{r.Certificate_Number}</span>
+                  ),
               },
-              { key: "Certificate_Date", header: "Date", render: (r) => date(r.Certificate_Date) },
+              {
+                key: "Certificate_Date", header: "Date",
+                render: (r) =>
+                  r.Certificate_Date
+                    ? date(r.Certificate_Date)
+                    : <span className="u-muted">—</span>,
+              },
               {
                 key: "Vendor_Code", header: "Vendor",
                 render: (r) => `${r.Vendor_Code} — ${vendorName[r.Vendor_Code] || "Unknown"}`,
               },
               { key: "Material_Group", header: "Material Group" },
-              { key: "total", header: "Quantity", align: "right", render: (r) => kg(r.total) },
-              { key: "used", header: "Used", align: "right", render: (r) => kg(r.used) },
+              {
+                key: "total", header: "Quantity", align: "right",
+                render: (r) => (r.decision ? "—" : kg(r.total)),
+              },
+              {
+                key: "used", header: "Used", align: "right",
+                render: (r) => (r.decision ? "—" : kg(r.used)),
+              },
               {
                 key: "remaining", header: "Remaining", align: "right",
-                render: (r) => (
-                  <b className={r.remaining > 0 ? "" : "u-muted"}>{kg(r.remaining)}</b>
-                ),
+                render: (r) =>
+                  r.decision ? "—" : (
+                    <b className={r.remaining > 0 ? "" : "u-muted"}>{kg(r.remaining)}</b>
+                  ),
               },
               {
                 key: "Certificate_File_Id", header: "PDF", sortable: false,
@@ -277,7 +339,18 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
               {
                 key: "actions", header: "", sortable: false,
                 render: (r) =>
-                  r.used > 0 ? (
+                  r.decision ? (
+                    <span
+                      className="u-small u-muted"
+                      title={
+                        r.decidedBy
+                          ? `Answered by ${r.decidedBy}`
+                          : "Set the group back to Required to add a certificate"
+                      }
+                    >
+                      Excused
+                    </span>
+                  ) : r.used > 0 ? (
                     <span className="u-small u-muted" title="Used by a diversion certificate">Locked</span>
                   ) : (
                     <button className="btn btn--ghost btn--sm" onClick={() => remove(r)}>

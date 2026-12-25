@@ -39,6 +39,23 @@ function announce() {
   for (const listener of watchers) listener(state);
 }
 
+/**
+ * Show the loader for work that is not a Sheet request — building a PDF or a
+ * spreadsheet, which can take a moment on a long table. Returns the function
+ * that takes it down again, and it must be called.
+ */
+export function beginWork() {
+  writing += 1;
+  announce();
+  let done = false;
+  return () => {
+    if (done) return;
+    done = true;
+    writing -= 1;
+    announce();
+  };
+}
+
 /** Count one request in and, whatever happens to it, back out again. */
 async function during(kind, work) {
   if (kind === "write") writing += 1;

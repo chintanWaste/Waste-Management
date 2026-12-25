@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronDown, FileDown, FileSpreadsheet, FileText } from "lucide-react";
 import { useSettings } from "../../context/SettingsContext";
 import { SETTING } from "../../config/appConfig";
+import { beginWork } from "../../services/sheetsApi";
 import { exportTable } from "../../utils/exporters";
 import { useToast } from "../../context/ToastContext";
 
@@ -33,6 +34,9 @@ export default function ExportMenu({
   const run = async (format) => {
     setOpen(false);
     setBusy(format);
+    // Building the file is the wait here, not a request, so the loader has to
+    // be told about it.
+    const done = beginWork();
     try {
       await exportTable({
         format, fileName, title: title || fileName, meta, columns, pdfColumns, excelColumns, rows,
@@ -48,6 +52,7 @@ export default function ExportMenu({
     } catch (err) {
       toast.error("Export failed", err.message);
     } finally {
+      done();
       setBusy("");
     }
   };

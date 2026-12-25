@@ -155,6 +155,23 @@ export const sheetCsvUrl = (tabName) =>
   `https://docs.google.com/spreadsheets/d/${DRIVE.sheetId}/gviz/tq` +
   `?tqx=out:csv&headers=1&sheet=${encodeURIComponent(tabName)}`;
 
+/**
+ * Read a whole tab as CSV through Google's own export, by sheet id.
+ *
+ * Preferred over gviz, which types each column from the values in it and then
+ * empties every cell that disagrees: one text value in a column of numbers
+ * comes back blank. The Settings tab is mostly numbers, so the organisation
+ * name, the signatory, the certificate prefix and the write endpoint all read
+ * as empty through gviz while sitting in the Sheet in plain sight. This
+ * endpoint hands back what the cells actually hold.
+ */
+export const sheetExportUrl = (gid) =>
+  `https://docs.google.com/spreadsheets/d/${DRIVE.sheetId}/export?format=csv&gid=${gid}`;
+
+/** The page that lists the Sheet's tabs with their ids. */
+export const sheetTabListUrl = () =>
+  `https://docs.google.com/spreadsheets/d/${DRIVE.sheetId}/htmlview`;
+
 /* ========================================================================== */
 /*  2. TAB COLUMNS                                                            */
 /*                                                                            */

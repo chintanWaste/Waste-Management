@@ -1,17 +1,81 @@
 /**
  * Read and write the Google Sheet that backs the application.
  *
- * Reads  → public gviz CSV endpoint, parsed with PapaParse.
+ * Reads  → the Sheet's own CSV export, parsed with PapaParse; gviz when the
+ *           tab's id cannot be looked up.
  * Writes → Apps Script Web App (append / update / delete / upload).
  */
 
 import Papa from "papaparse";
 import {
   columnsOf, DRIVE, WRITE_NOT_CONFIGURED, isDriveConfigured, isWriteConfigured,
-  sheetCsvUrl, writeEndpoint, writeUrlProblem,
+  sheetCsvUrl, sheetExportUrl, sheetTabListUrl, writeEndpoint, writeUrlProblem,
 } from "../config/driveSchema";
 
 const cache = new Map(); // tabName -> { at, rows }
+
+/* ------------------------------------------------- which tab is which id */
+
+let gids = null; // Promise<{ tabName: gid }>
+
+/**
+ * The Sheet's tabs with their ids, read once from the spreadsheet's own
+ * listing page.
+ *
+ * The export endpoint takes a sheet id rather than a name, and nothing else
+ * public hands the two out together.
+ */
+function tabIds(refresh = false) {
+  if (!gids || refresh) {
+    gids = (async () => {
+      const res = await fetch(sheetTabListUrl(), { redirect: "follow" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+      const html = await res.text();
+      const found = {};
+      const pattern = /items\.push\(\{name:\s*"((?:[^"\\]|\\.)*)"[^}]*?gid:\s*"(\d+)"/g;
+
+      let match = pattern.exec(html);
+      while (match) {
+        found[unescapeName(match[1])] = match[2];
+        match = pattern.exec(html);
+      }
+
+      if (!Object.keys(found).length) throw new Error("no tabs listed");
+      return found;
+    })().catch((err) => {
+      gids = null; // so the next read tries again rather than failing for ever
+      throw err;
+    });
+  }
+  return gids;
+}
+
+/** The listing escapes tab names for JavaScript; put them back as they read. */
+function unescapeName(raw) {
+  return raw
+    .replace(/\\x([0-9a-fA-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/\\u([0-9a-fA-F]{4})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16)))
+    .replace(/\\(.)/g, "$1");
+}
+
+/**
+ * Where to read one tab from.
+ *
+ * The export endpoint, which hands back what the cells hold, whenever the
+ * tab's id can be found; gviz otherwise, which at least still answers when
+ * the listing page cannot be read.
+ */
+async function readUrl(tabName) {
+  try {
+    let ids = await tabIds();
+    if (!ids[tabName]) ids = await tabIds(true); // a tab added since we looked
+    if (ids[tabName]) return sheetExportUrl(ids[tabName]);
+  } catch {
+    /* falls through to gviz */
+  }
+  return sheetCsvUrl(tabName);
+}
 
 const fresh = (entry) =>
   entry && Date.now() - entry.at < DRIVE.cacheMinutes * 60 * 1000;
@@ -44,7 +108,8 @@ export async function readTab(tabName, { force = false } = {}) {
    * later refresh happens to miss the cache. A one-off query value and
    * no-store make it a request neither of them can answer from a cache.
    */
-  const url = force ? `${sheetCsvUrl(tabName)}&_=${Date.now()}` : sheetCsvUrl(tabName);
+  const base = await readUrl(tabName);
+  const url = force ? `${base}&_=${Date.now()}` : base;
   const res = await fetch(url, {
     redirect: "follow",
     cache: force ? "no-store" : "default",

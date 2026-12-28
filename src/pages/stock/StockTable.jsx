@@ -13,8 +13,16 @@ const cell = (value) => (value ? num(value, 2) : "—");
  * records a figure per group and never names a category under it — so a
  * category line on their stock would be an empty row dressed as a figure.
  * BWG is characterised to the category and keeps all three levels.
+ *
+ * `dispatchRow` is for a source whose dispatches carry no categories at all —
+ * MMRF, which sends a centre's total to a vendor. Those kilos belong to no
+ * group on this table, so they are shown on a line of their own rather than
+ * spread across groups by a guess: { dispatched } is what left within the
+ * period, and { before } what had already left when it opened.
  */
-export default function StockTable({ streams, uncategorisedRow, showCategories = true }) {
+export default function StockTable({
+  streams, uncategorisedRow, showCategories = true, dispatchRow = null,
+}) {
   const [openStreams, setOpenStreams] = useState(() => new Set());
   const [openGroups, setOpenGroups] = useState(() => new Set());
 
@@ -40,7 +48,15 @@ export default function StockTable({ streams, uncategorisedRow, showCategories =
     totals.closing += uncategorisedRow.closing;
   }
 
-  if (!streams.length && !uncategorisedRow?.closing) {
+  // Nothing above it knows these kilos have gone, so the totals line is where
+  // the stock on this table stops being overstated.
+  if (dispatchRow) {
+    totals.opening -= dispatchRow.before || 0;
+    totals.dispatched += dispatchRow.dispatched || 0;
+    totals.closing -= (dispatchRow.before || 0) + (dispatchRow.dispatched || 0);
+  }
+
+  if (!streams.length && !uncategorisedRow?.closing && !dispatchRow?.dispatched) {
     return (
       <EmptyState
         title="No Stock in This Period"
@@ -125,6 +141,27 @@ export default function StockTable({ streams, uncategorisedRow, showCategories =
                 : []),
             ];
           })}
+
+          {dispatchRow && (dispatchRow.dispatched > 0 || dispatchRow.before > 0) && (
+            <tr className="stockrow stockrow--stream stockrow--uncat">
+              <td>
+                Dispatched from centres
+                <span className="u-small u-muted"> — sent as totals, not by category</span>
+              </td>
+              <td className="u-right u-mono">
+                {dispatchRow.before ? `−${num(dispatchRow.before, 2)}` : "—"}
+              </td>
+              <td className="u-right u-mono">—</td>
+              <td className="u-right u-mono">{cell(dispatchRow.dispatched)}</td>
+              <td className="u-right u-mono">
+                <b>
+                  {dispatchRow.before + dispatchRow.dispatched
+                    ? `−${num(dispatchRow.before + dispatchRow.dispatched, 2)}`
+                    : "—"}
+                </b>
+              </td>
+            </tr>
+          )}
 
           {uncategorisedRow && uncategorisedRow.closing > 0 && (
             <tr className="stockrow stockrow--stream stockrow--uncat">

@@ -10,7 +10,8 @@ import { useAuth } from "../../context/AuthContext";
 import { useSheets } from "../../hooks/useSheets";
 import useStickyTab from "../../hooks/useStickyTab";
 import {
-  bwgUncategorised, categoryStock, groupStock, mmrfStock, uncategorised,
+  bwgUncategorised, categoryStock, groupStock, mmrfDispatchTotals, mmrfStock,
+  uncategorised,
 } from "../../utils/stock";
 import { kg, toInputDate } from "../../utils/format";
 import StockTable from "./StockTable";
@@ -25,6 +26,16 @@ import StockTable from "./StockTable";
 const SOURCE_INWARD = {
   RRR: { key: "inwardRrr", amount: "Total_Waste_Collected_Kg", id: "Entry_Id" },
   SPECIAL: { key: "inwardSpecial", amount: "Total_Waste_Collected_Kg", id: "Entry_Code" },
+  // An MMRF entry is a whole area's centres on one date, categorised as that
+  // batch, so the batch is what decides whether a row has been broken up —
+  // and an older row with no Batch_Id is keyed by its area and date, the way
+  // the categorisation tab keys it.
+  MMRF: {
+    key: "inwardMmrf",
+    amount: "Waste_Collected_Kg",
+    id: "Batch_Id",
+    keyOf: (row) => row.Batch_Id || `${row.Area}-${row.Collection_Date}`,
+  },
 };
 
 const startOfMonth = () => {
@@ -57,7 +68,6 @@ export default function StockPage() {
   const showCategories = activeSource === "BWG";
 
   const categoryRows = useMemo(() => {
-    if (isMmrf) return [];
     return categoryStock({
       sourceType: activeSource,
       entryCategories: data.entryCategories,
@@ -65,12 +75,11 @@ export default function StockPage() {
       dispatchLines: data.dispatchLines,
       from, to,
     });
-  }, [isMmrf, activeSource, data, from, to]);
+  }, [activeSource, data, from, to]);
 
   const streams = useMemo(() => groupStock(categoryRows), [categoryRows]);
 
   const uncategorisedRow = useMemo(() => {
-    if (isMmrf) return null;
     if (activeSource === "BWG") {
       return bwgUncategorised({
         inwardBwg: data.inwardBwg,
@@ -86,10 +95,21 @@ export default function StockPage() {
       inwardRows: data[source.key] || [],
       amountColumn: source.amount,
       idColumn: source.id,
+      keyOf: source.keyOf,
       entryCategories: data.entryCategories,
       from, to,
     });
-  }, [isMmrf, activeSource, data, from, to]);
+  }, [activeSource, data, from, to]);
+
+  /**
+   * MMRF dispatch belongs to no material group, so the tree carries it as a
+   * line of its own rather than letting the groups above read as though the
+   * waste were still held.
+   */
+  const dispatchRow = useMemo(() => {
+    if (!isMmrf) return null;
+    return mmrfDispatchTotals({ dispatch: data.dispatch, from, to });
+  }, [isMmrf, data.dispatch, from, to]);
 
   const mmrfRows = useMemo(() => {
     if (!isMmrf) return [];
@@ -100,13 +120,6 @@ export default function StockPage() {
 
   /** Flatten the tree into export rows: stream, then material group, then category. */
   const exportRows = useMemo(() => {
-    if (isMmrf) {
-      return mmrfRows.map((r) => ({
-        Level: "MMRF", Name: r.name, Opening: r.opening,
-        Collected: r.collected, Dispatched: r.dispatched, Closing: r.closing,
-      }));
-    }
-
     const out = [];
     for (const stream of streams) {
       out.push({ Level: "Stream", Name: stream.name, Opening: stream.opening, Collected: stream.collected, Dispatched: stream.dispatched, Closing: stream.closing });
@@ -119,11 +132,27 @@ export default function StockPage() {
         }
       }
     }
+    if (dispatchRow && (dispatchRow.dispatched || dispatchRow.before)) {
+      out.push({
+        Level: "Dispatched from centres", Name: "",
+        Opening: -dispatchRow.before, Collected: 0,
+        Dispatched: dispatchRow.dispatched,
+        Closing: -(dispatchRow.before + dispatchRow.dispatched),
+      });
+    }
     if (uncategorisedRow?.closing) {
       out.push({ Level: "Uncategorised", Name: "", Opening: uncategorisedRow.opening, Collected: uncategorisedRow.collected, Dispatched: 0, Closing: uncategorisedRow.closing });
     }
+    // The per-centre figures are a table of their own on screen, so the export
+    // carries them too — they are what a dispatch actually draws on.
+    for (const row of mmrfRows) {
+      out.push({
+        Level: "Centre", Name: `${row.code} — ${row.name}`, Opening: row.opening,
+        Collected: row.collected, Dispatched: row.dispatched, Closing: row.closing,
+      });
+    }
     return out;
-  }, [isMmrf, mmrfRows, streams, uncategorisedRow, showCategories]);
+  }, [mmrfRows, streams, uncategorisedRow, dispatchRow, showCategories]);
 
   const exportColumns = [
     { key: "Level", header: "Level" },
@@ -183,11 +212,9 @@ export default function StockPage() {
       <Card
         title={`${SOURCE_TYPE_LABEL[activeSource]} stock`}
         subtitle={
-          isMmrf
-            ? "Totals per centre — MMRF waste has no categories"
-            : showCategories
-              ? "Expand a stream to see its material groups and categories"
-              : "Expand a category to see its sub-categories"
+          showCategories
+            ? "Expand a stream to see its material groups and categories"
+            : "Expand a category to see its sub-categories"
         }
         flush
       >
@@ -195,28 +222,44 @@ export default function StockPage() {
           <SkeletonRows rows={6} />
         ) : error ? (
           <ErrorState error={error} onRetry={reload} />
-        ) : isMmrf ? (
-          <DataTable
-            rows={mmrfRows}
-            exportName={`Stock_MMRF_${from}_to_${to}`}
-            emptyText="No MMRF stock in this period"
-            columns={[
-              { key: "code", header: "Code", render: (r) => <span className="table__code">{r.code}</span> },
-              { key: "name", header: "Centre" },
-              { key: "opening", header: "Opening", align: "right", render: (r) => kg(r.opening) },
-              { key: "collected", header: "Collected", align: "right", render: (r) => kg(r.collected) },
-              { key: "dispatched", header: "Dispatched", align: "right", render: (r) => kg(r.dispatched) },
-              { key: "closing", header: "Closing", align: "right", render: (r) => <b>{kg(r.closing)}</b> },
-            ]}
-          />
         ) : (
           <StockTable
             streams={streams}
             uncategorisedRow={uncategorisedRow}
             showCategories={showCategories}
+            dispatchRow={dispatchRow}
           />
         )}
       </Card>
+
+      {/*
+        * What a dispatch actually draws on. MMRF stock is held per centre and
+        * sent per centre, so the tree above — which is the categorisation of
+        * what came in — cannot say how much is left at Khan Market. This can.
+        */}
+      {isMmrf && !loading && !error && (
+        <div style={{ marginTop: 16 }}>
+          <Card
+            title="Per centre"
+            subtitle="The totals a dispatch draws on — MMRF waste leaves a centre as a total, not by category"
+            flush
+          >
+            <DataTable
+              rows={mmrfRows}
+              exportName={`Stock_MMRF_centres_${from}_to_${to}`}
+              emptyText="No MMRF stock in this period"
+              columns={[
+                { key: "code", header: "Code", render: (r) => <span className="table__code">{r.code}</span> },
+                { key: "name", header: "Centre" },
+                { key: "opening", header: "Opening", align: "right", render: (r) => kg(r.opening) },
+                { key: "collected", header: "Collected", align: "right", render: (r) => kg(r.collected) },
+                { key: "dispatched", header: "Dispatched", align: "right", render: (r) => kg(r.dispatched) },
+                { key: "closing", header: "Closing", align: "right", render: (r) => <b>{kg(r.closing)}</b> },
+              ]}
+            />
+          </Card>
+        </div>
+      )}
     </>
   );
 }

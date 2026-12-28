@@ -123,10 +123,21 @@ export function groupStock(rows) {
 /**
  * Inward that has been recorded but not categorised, so it cannot be dispatched
  * by category (section 5.1).
+ *
+ * `keyOf` says what an entry is known by in Entry_Categories, for a source
+ * whose id is not a single column. MMRF is one: its rows are categorised as a
+ * batch — one area and date together — and a row saved before batches were
+ * stamped has no Batch_Id of its own, so the area and date stand in for it,
+ * exactly as the categorisation tab keys them.
  */
-export function uncategorised({ sourceType, inwardRows, amountColumn, idColumn, entryCategories, from, to }) {
+export function uncategorised({
+  sourceType, inwardRows, amountColumn, idColumn, entryCategories, from, to,
+  keyOf = (row) => row[idColumn],
+}) {
   const categorised = new Set(
-    entryCategories.filter((l) => l.Source_Type === sourceType).map((l) => l.Entry_Ref_Id)
+    entryCategories
+      .filter((l) => l.Source_Type === sourceType)
+      .map((l) => String(l.Entry_Ref_Id))
   );
 
   let opening = 0;
@@ -134,7 +145,7 @@ export function uncategorised({ sourceType, inwardRows, amountColumn, idColumn, 
 
   for (const row of inwardRows) {
     if (!live(row)) continue;
-    if (categorised.has(row[idColumn])) continue;
+    if (categorised.has(String(keyOf(row)))) continue;
     const kg = num(row[amountColumn]);
     if (before(row.Collection_Date, from)) opening += kg;
     if (within(row.Collection_Date, from, to)) collected += kg;
@@ -193,6 +204,30 @@ export function bwgUncategorised({ inwardBwg, bwgCharacterisation, entryCategori
   }
 
   return { opening, collected, dispatched: 0, closing: opening + collected };
+}
+
+/**
+ * What MMRF dispatch takes out, before the period and within it.
+ *
+ * An MMRF dispatch is a total for a centre and carries no category lines, so
+ * none of it can be attributed to a material group the way a BWG, RRR or
+ * Special dispatch can. The stock tree shows it on a line of its own for that
+ * reason, and `before` is what keeps the opening figure honest: kilos that
+ * left the centre earlier are already gone, however the collection they came
+ * out of was categorised.
+ */
+export function mmrfDispatchTotals({ dispatch, from, to }) {
+  let earlier = 0;
+  let inPeriod = 0;
+
+  for (const row of dispatch) {
+    if (!live(row) || row.Source_Type !== "MMRF") continue;
+    const amount = num(row.Total_Quantity_Kg);
+    if (before(row.Dispatch_Date, from)) earlier += amount;
+    else if (within(row.Dispatch_Date, from, to)) inPeriod += amount;
+  }
+
+  return { before: earlier, dispatched: inPeriod };
 }
 
 /** MMRF stock is a total per centre, with no categories (section 13.2). */

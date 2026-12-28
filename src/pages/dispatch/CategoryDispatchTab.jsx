@@ -114,7 +114,7 @@ export default function CategoryDispatchTab({ sourceType, label, data, reload, l
           {stockRows.length === 0 ? (
             <EmptyState
               title="No Stock Available"
-              text={`Nothing categorised and undispatched is held in ${label} stock on this date. Stock counts inward up to the day before the dispatch date.`}
+              text={`Nothing categorised and undispatched is held in ${label} stock on this date. An entry has to be categorised before it can be dispatched — it can be dispatched the same day it was collected.`}
             />
           ) : (
             <div className="tablewrap">
@@ -190,6 +190,7 @@ export default function CategoryDispatchTab({ sourceType, label, data, reload, l
           dispatch={data.dispatch}
           dispatchLines={data.dispatchLines}
           vendors={data.vendors}
+          data={data}
           loading={loading}
           error={error}
           reload={reload}

@@ -83,7 +83,14 @@ export default function MmrfDispatchTab({ data, reload, loading, error }) {
         {!values.Area ? (
           <EmptyState title="Choose an Area" text="The active centres of that area will be listed here." />
         ) : centres.length === 0 ? (
-          <EmptyState title="No Active Centres" text={`No MMRF / RRR Centre is active in ${values.Area}.`} />
+          <EmptyState
+            title="No Active Centres"
+            text={
+              `No MMRF / RRR Centre is active in ${values.Area}, so none can be ` +
+              "dispatched from. Add one under Onboarding > MMRF / RRR Centres, or " +
+              "choose another area."
+            }
+          />
         ) : (
           <div className="formsection">
             <div className="formsection__title">Available stock on {values.Dispatch_Date}</div>
@@ -166,6 +173,7 @@ export default function MmrfDispatchTab({ data, reload, loading, error }) {
           dispatchLines={data.dispatchLines}
           vendors={data.vendors}
           mmrfs={data.mmrfs}
+          data={data}
           loading={loading}
           error={error}
           reload={reload}

@@ -30,7 +30,7 @@ export default function DispatchPage() {
     <>
       <PageHeader
         title="Dispatch"
-        description="Send waste to a vendor. Available stock counts inward up to the day before the dispatch date, minus dispatches already made — stock can never go negative."
+        description="Send waste to a vendor. Available stock is everything categorised up to and including the dispatch date, minus dispatches already made — stock can never go negative."
       />
 
       {!isAdmin && (

@@ -9,7 +9,7 @@
 import {
   DISPATCH, DISPATCH_LINES, isWriteConfigured, WRITE_NOT_CONFIGURED,
 } from "../config/driveSchema";
-import { appendRow, appendRows, readTab } from "./sheetsApi";
+import { appendRow, appendRows, deleteRow, readTab, updateRow } from "./sheetsApi";
 import { availableOn, mmrfAvailableOn } from "../utils/stock";
 
 const PREFIX = { MMRF: "D-MMRF", RRR: "D-RRR", BWG: "D-BWG", SPECIAL: "D-SC" };
@@ -173,4 +173,209 @@ export async function createMmrfDispatch({ values, rows, user }) {
   }
 
   return created;
+}
+
+/* ========================================================================== */
+/* Correcting a dispatch after it was made (section 14.6)                     */
+/* ========================================================================== */
+
+/*
+ * A dispatch is the record of waste that has already left the premises, so
+ * only a Super Admin may change or remove one. The screen gates the buttons;
+ * everything below assumes that check has been made.
+ */
+
+const liveRow = (row) => String(row?.Status || "Active").toLowerCase() !== "deleted";
+
+function assertRemoved(result, id) {
+  if (result?.removed) return;
+  throw new Error(
+    `${id} was not removed from the sheet. The Apps Script Web App is running an ` +
+      "older version that only marks a record Deleted. In the Apps Script editor, " +
+      "paste in the current apps-script/Code.gs, then run Deploy > Manage " +
+      "deployments > edit (pencil) > Version: New version."
+  );
+}
+
+/** The dispatch as the sheet holds it now, not as a stale screen remembers it. */
+async function currentDispatch(code) {
+  const dispatch = await readTab(DISPATCH.tab).catch(() => []);
+  const row = dispatch.find((d) => String(d.Dispatch_Code) === String(code));
+  if (!row) throw new Error(`${code} is no longer in the sheet; reload the page.`);
+  if (!liveRow(row)) throw new Error(`${code} has already been deleted.`);
+  return { row, dispatch };
+}
+
+/**
+ * Edit one dispatch — its header, and the quantity on each of its category
+ * lines, or its total for an MMRF dispatch.
+ *
+ * The stock check is the one the creation screens make, with this dispatch's
+ * own lines left out of what has been sent: the kilos it holds are its to keep
+ * or to give back, and counting them as gone would stop it from being saved
+ * even unchanged.
+ *
+ * A line set to zero is removed, which is how a category comes off a dispatch.
+ * A category that was never on it cannot be added here — the stock a dispatch
+ * draws on is chosen on the tab above, so that is a new dispatch rather than a
+ * corrected one.
+ *
+ * `lines` is [{ lineId, categoryId, name, quantityKg }] for a categorised
+ * source, and is ignored for MMRF, where `values.Total_Quantity_Kg` is the
+ * whole of the entry.
+ */
+export async function updateDispatch({ code, values, lines = [], user }) {
+  requireWrite();
+
+  const { row, dispatch } = await currentDispatch(code);
+  const sourceType = row.Source_Type;
+
+  // Everything the sheet holds except this dispatch, so its own kilos count as
+  // still in stock while the replacement figures are checked.
+  const others = dispatch.filter((d) => String(d.Dispatch_Code) !== String(code));
+
+  const when = values.Dispatch_Date || row.Dispatch_Date;
+  const patch = {
+    Dispatch_Date: when,
+    Vendor_Code: values.Vendor_Code,
+    Purpose: values.Purpose,
+    Financials: values.Financials,
+    Area: values.Area ?? row.Area ?? "",
+    Updated_By: user?.id || "",
+    Updated_On: new Date().toISOString(),
+  };
+
+  if (sourceType === "MMRF") {
+    const total = Number(values.Total_Quantity_Kg);
+    if (!Number.isFinite(total) || total <= 0) {
+      throw new Error("Enter the quantity dispatched.");
+    }
+
+    const inwardMmrf = await readTab("Inward_MMRF").catch(() => []);
+    const have = mmrfAvailableOn({
+      mmrfCode: row.Source_Ref,
+      dispatchDate: when,
+      inwardMmrf,
+      dispatch: others,
+    });
+    if (total > have + 0.005) {
+      throw new Error(
+        `Only ${have.toFixed(2)} kg is available at ${row.Source_Ref} on ${when}. ` +
+          "Reduce the quantity."
+      );
+    }
+
+    await updateRow(DISPATCH.tab, DISPATCH.idColumn, code, {
+      ...patch,
+      Total_Quantity_Kg: Number(total.toFixed(2)),
+    });
+    return { code, totalKg: Number(total.toFixed(2)), removedLines: 0 };
+  }
+
+  const [dispatchLines, entryCategories] = await Promise.all([
+    readTab(DISPATCH_LINES.tab).catch(() => []),
+    readTab("Entry_Categories").catch(() => []),
+  ]);
+
+  const mine = dispatchLines.filter((l) => String(l.Dispatch_Code) === String(code));
+  const known = new Map(mine.map((l) => [String(l.Line_Id), l]));
+
+  const kept = [];
+  const dropped = [];
+  for (const line of lines) {
+    const existing = known.get(String(line.lineId));
+    if (!existing) continue;
+    const quantity = Number(line.quantityKg);
+    if (!Number.isFinite(quantity) || quantity < 0) {
+      throw new Error(`Enter a valid quantity for ${line.name || existing.Waste_Category}.`);
+    }
+    if (quantity > 0) kept.push({ ...line, quantityKg: quantity, existing });
+    else dropped.push(existing);
+  }
+
+  if (!kept.length) {
+    throw new Error(
+      "A dispatch has to keep at least one category. Delete the whole dispatch instead."
+    );
+  }
+
+  const available = availableOn({
+    sourceType,
+    dispatchDate: when,
+    entryCategories,
+    dispatch: others,
+    dispatchLines,
+  });
+
+  for (const line of kept) {
+    const categoryId = line.categoryId || line.existing.Category_Id;
+    const name = line.name || line.existing.Waste_Category || categoryId;
+    const have = available[categoryId] || 0;
+    if (line.quantityKg > have + 0.005) {
+      throw new Error(
+        `Only ${have.toFixed(2)} kg of ${name} is available on ${when}. Reduce the quantity.`
+      );
+    }
+  }
+
+  const totalKg = Number(kept.reduce((sum, l) => sum + l.quantityKg, 0).toFixed(2));
+
+  await updateRow(DISPATCH.tab, DISPATCH.idColumn, code, {
+    ...patch,
+    Total_Quantity_Kg: totalKg,
+  });
+
+  for (const line of kept) {
+    const was = Number(line.existing.Quantity_Kg);
+    if (Math.abs(was - line.quantityKg) <= 0.005) continue;
+    await updateRow(DISPATCH_LINES.tab, DISPATCH_LINES.idColumn, line.existing.Line_Id, {
+      Quantity_Kg: Number(line.quantityKg.toFixed(2)),
+    });
+  }
+
+  for (const line of dropped) {
+    const result = await deleteRow(DISPATCH_LINES.tab, DISPATCH_LINES.idColumn, line.Line_Id, {
+      label: `${code} · ${line.Waste_Category || line.Category_Id}`,
+      user: user?.id || "",
+    });
+    assertRemoved(result, line.Line_Id);
+  }
+
+  return { code, totalKg, removedLines: dropped.length };
+}
+
+/**
+ * Delete one dispatch and its category lines (section 14.6).
+ *
+ * The lines go first, for the reason an inward entry's break-up does: a line
+ * whose dispatch is gone appears on no screen but would still be read as kilos
+ * sent out. Each removal is archived to Deleted_Items by the Apps Script, so
+ * the dispatch can still be restored from Administration.
+ *
+ * The kilos come back into stock, and a vendor certificate raised against this
+ * dispatch then covers that much less — the Certificates page works out what a
+ * vendor was sent from the dispatches that are still there.
+ */
+export async function deleteDispatch({ code, user }) {
+  requireWrite();
+
+  const { row } = await currentDispatch(code);
+  const dispatchLines = await readTab(DISPATCH_LINES.tab).catch(() => []);
+  const mine = dispatchLines.filter((l) => String(l.Dispatch_Code) === String(code));
+
+  for (const line of mine) {
+    const result = await deleteRow(DISPATCH_LINES.tab, DISPATCH_LINES.idColumn, line.Line_Id, {
+      label: `${code} · ${line.Waste_Category || line.Category_Id}`,
+      user: user?.id || "",
+    });
+    assertRemoved(result, line.Line_Id);
+  }
+
+  const result = await deleteRow(DISPATCH.tab, DISPATCH.idColumn, code, {
+    label: `${code} · ${row.Vendor_Code}`,
+    user: user?.id || "",
+  });
+  assertRemoved(result, code);
+
+  return { code, lines: mine.length };
 }

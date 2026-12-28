@@ -40,14 +40,6 @@ export function generatePassword(length = 10) {
   return chars.join("");
 }
 
-export function validatePassword(value) {
-  const text = String(value || "");
-  if (text.length < 8) return "Password must be at least 8 characters";
-  if (!/[A-Za-z]/.test(text)) return "Password must contain letters";
-  if (!/\d/.test(text)) return "Password must contain numbers";
-  return "";
-}
-
 function nextUserId(rows) {
   let highest = 0;
   for (const row of rows) {

@@ -82,13 +82,6 @@ export const daysBetween = (a, b) => {
   return Math.round((d2 - d1) / 86400000);
 };
 
-/** Indian financial year label for a date, e.g. "2026-27". */
-export const financialYear = (value) => {
-  const d = parseDate(value) || new Date();
-  const start = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
-  return `${start}-${String((start + 1) % 100).padStart(2, "0")}`;
-};
-
 export const initials = (name = "") =>
   name
     .split(/\s+/)

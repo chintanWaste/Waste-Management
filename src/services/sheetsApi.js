@@ -198,14 +198,6 @@ export async function readTab(tabName, { force = false } = {}) {
   return rows;
 }
 
-/** Read several tabs at once. Returns { tabName: rows }. */
-export async function readTabs(tabNames, options) {
-  const results = await Promise.all(
-    tabNames.map((t) => readTab(t, options).catch(() => []))
-  );
-  return Object.fromEntries(tabNames.map((t, i) => [t, results[i]]));
-}
-
 /** Post an action to the Apps Script Web App. */
 async function callApi(action, payload) {
   if (!isWriteConfigured()) {

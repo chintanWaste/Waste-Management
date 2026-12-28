@@ -119,15 +119,6 @@ export const notes = (label, { required = true, min = 3, max = 500 } = {}) => (v
 
 /* --------------------------------------------------------------- numbers */
 
-/** A weight in kg: not negative, up to 2 decimals, and within a sane ceiling. */
-export const weightKg = (label, { required = true, max = 1000000 } = {}) => (value) => {
-  if (trim(value) === "") return required ? `${label} is required` : "";
-  const error = v.weight(value);
-  if (error) return error;
-  if (Number(value) > max) return `${label} looks too large — check the figure`;
-  return "";
-};
-
 /** A whole number, e.g. number of workers. */
 export const wholeNumber = (label, { required = true, min = 0, max = 100000 } = {}) => (value) => {
   if (trim(value) === "") return required ? `${label} is required` : "";
@@ -258,9 +249,6 @@ export const machineNumber = (label, { required = true, min = 5, max = 25 } = {}
 
 export const requiredFile = (label, file) => () =>
   file ? "" : `${label} is required`;
-
-export const requiredPhotos = (label, photos, { min = 1 } = {}) => () =>
-  (photos?.length || 0) >= min ? "" : `At least ${min} ${label.toLowerCase()} is required`;
 
 /** Only when the condition is true does the inner rule apply. */
 export const when = (condition, rule) => (value, all) =>

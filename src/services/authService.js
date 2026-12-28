@@ -6,7 +6,6 @@
  */
 
 import { USERS, isDriveConfigured } from "../config/driveSchema";
-import { ROLES } from "../config/appConfig";
 import { readTab, updateRow } from "./sheetsApi";
 
 const SESSION_KEY = "chintan.session";
@@ -115,5 +114,3 @@ export async function refreshSession() {
     return current;
   }
 }
-
-export const ROLE_LIST = Object.values(ROLES);

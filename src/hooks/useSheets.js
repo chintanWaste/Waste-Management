@@ -51,6 +51,3 @@ export function useSheets(keys) {
 export const active = (rows = []) =>
   rows.filter((r) => String(r.Status || "Active").toLowerCase() === "active");
 
-/** Build a { code: row } index. */
-export const indexBy = (rows = [], column) =>
-  Object.fromEntries(rows.filter((r) => r[column]).map((r) => [r[column], r]));

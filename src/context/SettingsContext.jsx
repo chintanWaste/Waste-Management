@@ -5,9 +5,6 @@ import { readTab } from "../services/sheetsApi";
 
 const SettingsContext = createContext(null);
 
-/** Every list the application knows about, with its description and spec reference. */
-export const LIST_CATALOGUE = defaults.lists;
-
 /**
  * Settings for the whole application.
  *

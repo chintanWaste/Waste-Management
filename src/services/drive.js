@@ -25,12 +25,6 @@ export function toFileIds(value) {
     .filter(Boolean);
 }
 
-/** Inline preview, works in an <iframe> for PDFs and images. */
-export const previewUrl = (value) => {
-  const id = toFileId(value);
-  return id ? `https://drive.google.com/file/d/${id}/preview` : "";
-};
-
 /** Direct image URL, usable as an <img src>. */
 export const imageUrl = (value, width = 800) => {
   const id = toFileId(value);
@@ -50,18 +44,9 @@ export const imageUrlAlt = (value, width = 800) => {
   return id ? `https://lh3.googleusercontent.com/d/${id}=w${width}` : "";
 };
 
-/** Forces a download rather than opening the Drive viewer. */
-export const downloadUrl = (value) => {
-  const id = toFileId(value);
-  return id ? `https://drive.google.com/uc?export=download&id=${id}` : "";
-};
-
 /** Opens the file in Drive itself (for the Super Admin). */
 export const viewUrl = (value) => {
   const id = toFileId(value);
   return id ? `https://drive.google.com/file/d/${id}/view` : "";
 };
 
-/** Link to the Drive folder that holds the uploads. */
-export const folderUrl = (folderId) =>
-  folderId ? `https://drive.google.com/drive/folders/${folderId}` : "";

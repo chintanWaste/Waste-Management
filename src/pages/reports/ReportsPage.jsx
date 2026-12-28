@@ -41,7 +41,7 @@ export default function ReportsPage() {
 
   const report = reports.find((r) => r.key === reportKey) || reports[0];
 
-  const { data, loading, error, reload } = useSheets([
+  const { data, loading, error } = useSheets([
     "vendors", "bwgs", "mmrfs", "vehicles", "drivers", "linkage",
     "inwardMmrf", "inwardRrr", "inwardBwg", "inwardSpecial",
     "entryCategories", "dispatch", "dispatchLines",

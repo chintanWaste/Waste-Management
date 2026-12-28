@@ -85,7 +85,6 @@ export function VendorIdentitySection({ form, nextCode, codeHint }) {
 
 /** Contact details — section 7.1. */
 export function VendorContactSection({ form }) {
-  const { list } = useSettings();
   const { field } = form;
 
   return (
@@ -177,7 +176,6 @@ export function VendorComplianceSection({ form }) {
 
 /** Bank details — section 7.1; the account number is entered twice. */
 export function VendorBankSection({ form }) {
-  const { list } = useSettings();
   const { field } = form;
 
   return (

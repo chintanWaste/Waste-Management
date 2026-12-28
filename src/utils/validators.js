@@ -71,13 +71,6 @@ export const weight = (v) => {
   return "";
 };
 
-/** Collection and dispatch dates cannot be in the future. */
-export const notFuture = (v) => {
-  if (!v) return "Select a date";
-  const end = new Date();
-  end.setHours(23, 59, 59, 999);
-  return new Date(v) > end ? "The date cannot be in the future" : "";
-};
 
 /** Run a { field: validatorFn } map over a values object. */
 export function validate(values, rules) {

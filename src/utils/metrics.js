@@ -18,9 +18,6 @@ export const kgOf = (row, column) => {
 
 const sum = (rows, column) => rows.reduce((total, r) => total + kgOf(r, column), 0);
 
-/** null when the list is empty, so the UI shows "—" instead of "0". */
-const sumOrNull = (rows, column) => (rows.length ? sum(rows, column) : null);
-
 /** Count of active rows, or null when the tab is empty. */
 export const countActive = (rows) =>
   rows.length ? rows.filter(isActive).length : null;

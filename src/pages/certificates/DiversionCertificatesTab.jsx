@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Award, Download } from "lucide-react";
+import { Award } from "lucide-react";
 import Button from "../../components/common/Button";
 import Card from "../../components/common/Card";
 import { SelectInput, TextInput } from "../../components/common/Field";

@@ -16,7 +16,7 @@
 
 import {
   BadgeCheck, Boxes, Download, FileBarChart,
-  LayoutDashboard, Link2, ListChecks, Settings, Truck, UserPlus,
+  LayoutDashboard, Link2, Settings, Truck, UserPlus,
 } from "lucide-react";
 import { ROLES, roleReaches } from "../../config/appConfig";
 

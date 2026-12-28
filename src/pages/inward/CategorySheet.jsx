@@ -18,6 +18,17 @@ import { kg, num } from "../../utils/format";
  */
 export default function CategorySheet({
   title, subtitle, totalKg, onSubmit, onCancel, initialAmounts,
+  /**
+   * The boxes, when the screen around the sheet needs to read them as they
+   * are typed — the edit dialog does, to tell an edit that changed something
+   * from one that changed nothing. Left out, the sheet keeps them itself.
+   */
+  amounts: controlledAmounts,
+  onAmountsChange,
+  submitLabel = "Submit categories",
+  /** A reason outside the sheet to hold Save back, and what to say about it. */
+  submitDisabled = false,
+  submitHint = "",
 }) {
   const { number } = useSettings();
   const { grouped, loading } = useCategories();
@@ -25,7 +36,13 @@ export default function CategorySheet({
 
   // A sheet opened over a break-up that already exists starts from it, so
   // what was counted before is on screen to correct rather than to remember.
-  const [amounts, setAmounts] = useState(() => ({ ...initialAmounts }));
+  const [ownAmounts, setOwnAmounts] = useState(() => ({ ...initialAmounts }));
+  const amounts = controlledAmounts ?? ownAmounts;
+  const setAmounts = (update) => {
+    const next = typeof update === "function" ? update(amounts) : update;
+    if (onAmountsChange) onAmountsChange(next);
+    else setOwnAmounts(next);
+  };
   const [query, setQuery] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -291,13 +308,16 @@ export default function CategorySheet({
         </div>
 
         <div className="u-row">
+          {submitHint && balanced && submitDisabled && (
+            <span className="u-small u-muted">{submitHint}</span>
+          )}
           {onCancel && (
             <Button variant="secondary" onClick={onCancel} disabled={saving}>
               <X size={15} aria-hidden="true" />Cancel
             </Button>
           )}
-          <Button onClick={submit} disabled={!balanced || saving}>
-            {saving ? "Saving…" : "Submit categories"}
+          <Button onClick={submit} disabled={!balanced || saving || submitDisabled}>
+            {saving ? "Saving…" : submitLabel}
           </Button>
         </div>
       </footer>

@@ -15,7 +15,7 @@ import {
 import { viewUrl } from "../../services/drive";
 import { uploadPhotos } from "../../services/inwardService";
 import { date, kg } from "../../utils/format";
-import { amountsFromLines } from "./categorisation";
+import { amountsFromLines, sameAmounts } from "./categorisation";
 import CategorySheet from "./CategorySheet";
 import GroupCategorySheet from "./GroupCategorySheet";
 
@@ -94,6 +94,12 @@ export default function InwardEditDialog({
   const [keptPhotos, setKeptPhotos] = useState(originalPhotoIds);
   const [newPhotos, setNewPhotos] = useState([]);
 
+  // The break-up as it was saved, and the sheet's boxes seeded from it. Held
+  // here rather than inside the sheet so the dialog can tell whether anything
+  // has actually been changed — and so a break-up left alone is not rewritten.
+  const [savedAmounts] = useState(() => amountsFromLines(savedCategories));
+  const [amountsEntered, setAmountsEntered] = useState(savedAmounts);
+
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -111,7 +117,10 @@ export default function InwardEditDialog({
     Boolean(photoField) &&
     (newPhotos.length > 0 || keptPhotos.length !== originalPhotoIds.length);
 
-  const changed = totalChanged || fieldsChanged || photosChanged;
+  const breakUpChanged =
+    categorised && !sameAmounts(savedAmounts, amountsEntered);
+
+  const changed = totalChanged || fieldsChanged || photosChanged || breakUpChanged;
 
   const missing = fields.find((f) => f.required && !String(values[f.key] ?? "").trim());
   const photoCount = keptPhotos.length + newPhotos.length;
@@ -124,9 +133,26 @@ export default function InwardEditDialog({
   // Settings decides how long the window is; the constant is only its default.
   const editWindowDays = number(SETTING.supervisorEditWindowDays, SUPERVISOR_EDIT_DAYS);
   const inWindow = isAdmin || withinSupervisorEditWindow(row, editWindowDays);
-  const needsCategories = categorised && totalChanged;
+  /*
+   * The break-up is on screen whenever there is one to show, so the figures
+   * someone came to correct are the figures in front of them — a dialog that
+   * showed only the total made them change a weight that was right to reach
+   * the categories. An entry with no break-up yet has nothing to show, and
+   * only has to be broken up when its total moves, as before.
+   */
+  const showCategories = categorised && (savedCategories.length > 0 || totalChanged);
   const canSubmit =
     inWindow && totalValid && changed && !missing && !photosMissing && !clash && !saving;
+
+  /** Why Save is held back, when the sheet is the thing holding it. */
+  const blockedBecause = !inWindow
+    ? "This entry is outside the edit window."
+    : !totalValid
+      ? "Enter the total above."
+      : missing
+        ? `${missing.label} is required.`
+        : clash || (photosMissing ? "An entry of this kind has to keep a photo." : "") ||
+          (!changed ? "Nothing has changed yet." : "");
 
   const save = async (categories) => {
     setSaving(true);
@@ -302,32 +328,39 @@ export default function InwardEditDialog({
         </div>
       )}
 
-      {needsCategories ? (
+      {showCategories ? (
         <div style={{ marginTop: 18 }}>
-          <Banner tone="warn">
-            The total has changed, so the category break-up no longer adds up to it.
-            Re-enter it below — the edit cannot be submitted until the categories
-            match {kg(nextTotal)} exactly.
-          </Banner>
-          {categoryLevel === "group" ? (
-            <GroupCategorySheet
-              title="Categories of waste"
-              subtitle={`Must add up to ${kg(nextTotal)}`}
-              totalKg={nextTotal}
-              initialAmounts={amountsFromLines(savedCategories)}
-              onSubmit={(lines) => save(lines)}
-              onCancel={onClose}
-            />
-          ) : (
-            <CategorySheet
-              title="Categories of waste"
-              subtitle={`Must add up to ${kg(nextTotal)}`}
-              totalKg={nextTotal}
-              initialAmounts={amountsFromLines(savedCategories)}
-              onSubmit={(lines) => save(lines)}
-              onCancel={onClose}
-            />
+          {totalChanged && (
+            <Banner tone="warn">
+              The total has changed, so the category break-up no longer adds up to it.
+              Correct it below — the edit cannot be submitted until the categories
+              match {kg(nextTotal)} exactly.
+            </Banner>
           )}
+
+          {(() => {
+            const Sheet = categoryLevel === "group" ? GroupCategorySheet : CategorySheet;
+            return (
+              <Sheet
+                title="Categories of waste"
+                subtitle={`What this entry was broken into — must add up to ${kg(nextTotal)}`}
+                totalKg={totalValid ? nextTotal : 0}
+                initialAmounts={savedAmounts}
+                amounts={amountsEntered}
+                onAmountsChange={setAmountsEntered}
+                submitLabel={isAdmin ? "Save change" : "Send for approval"}
+                submitDisabled={!canSubmit}
+                submitHint={blockedBecause}
+                // The lines are rewritten only when they are what changed, or
+                // when a moved total has left them to be re-entered. An edit
+                // to the vehicle leaves the break-up untouched.
+                onSubmit={(lines) =>
+                  save(breakUpChanged || totalChanged ? lines : undefined)
+                }
+                onCancel={onClose}
+              />
+            );
+          })()}
         </div>
       ) : (
         <div className="formactions">
@@ -340,13 +373,13 @@ export default function InwardEditDialog({
         </div>
       )}
 
-      {inWindow && !changed && !needsCategories && (
+      {inWindow && !changed && !showCategories && (
         <p className="u-small u-muted" style={{ textAlign: "right", marginTop: 8 }}>
           Change something to enable this button.
         </p>
       )}
 
-      {inWindow && changed && missing && !needsCategories && (
+      {inWindow && changed && missing && !showCategories && (
         <p className="u-small u-muted" style={{ textAlign: "right", marginTop: 8 }}>
           {missing.label} is required.
         </p>

@@ -480,6 +480,13 @@ export default function BwgCharacterisationTab() {
           quantityField="Total_Collected_Kg"
           label={`${bwgLabel(editing.Vendor_Code)} on ${date(editing.Collection_Date)}`}
           categorised
+          // What this characterisation is already broken into, so a re-entry
+          // starts from it rather than from an empty sheet.
+          savedCategories={data.entryCategories.filter(
+            (l) =>
+              l.Source_Type === "BWG" &&
+              String(l.Entry_Ref_Id) === String(editing.Characterisation_Id)
+          )}
           onSaved={() => { setEditing(null); reload(); }}
           onClose={() => setEditing(null)}
         />

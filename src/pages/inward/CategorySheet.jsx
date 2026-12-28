@@ -16,12 +16,16 @@ import { kg, num } from "../../utils/format";
  * Used Cooking Oil is entered in litres and converted at the Settings factor,
  * so it counts in the kg total like every other category.
  */
-export default function CategorySheet({ title, subtitle, totalKg, onSubmit, onCancel }) {
+export default function CategorySheet({
+  title, subtitle, totalKg, onSubmit, onCancel, initialAmounts,
+}) {
   const { number } = useSettings();
   const { grouped, loading } = useCategories();
   const litreToKg = number(SETTING.litreToKgFactor, 0.92);
 
-  const [amounts, setAmounts] = useState({});
+  // A sheet opened over a break-up that already exists starts from it, so
+  // what was counted before is on screen to correct rather than to remember.
+  const [amounts, setAmounts] = useState(() => ({ ...initialAmounts }));
   const [query, setQuery] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");

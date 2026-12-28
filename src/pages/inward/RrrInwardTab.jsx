@@ -255,6 +255,11 @@ export default function RrrInwardTab() {
           label={`${editing.Vehicle_Code} on ${date(editing.Collection_Date)}`}
           categorised
           categoryLevel="group"
+          // What this entry is already broken into, so a re-entry starts from
+          // it rather than from an empty sheet.
+          savedCategories={data.entryCategories.filter(
+            (l) => l.Source_Type === "RRR" && String(l.Entry_Ref_Id) === String(editing.Entry_Id)
+          )}
           /*
            * Everything the entry was recorded with can be corrected, not the
            * total alone: a trip entered against the wrong vehicle, driver,

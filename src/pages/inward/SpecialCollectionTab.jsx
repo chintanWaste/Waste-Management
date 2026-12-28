@@ -287,6 +287,13 @@ export default function SpecialCollectionTab() {
           label={`${editing.Entry_Code} · ${editing.Location}`}
           categorised
           categoryLevel="group"
+          // What this entry is already broken into, so a re-entry starts from
+          // it rather than from an empty sheet.
+          savedCategories={data.entryCategories.filter(
+            (l) =>
+              l.Source_Type === "SPECIAL" &&
+              String(l.Entry_Ref_Id) === String(editing.Entry_Code)
+          )}
           onSaved={() => { setEditing(null); reload(); }}
           onClose={() => setEditing(null)}
         />

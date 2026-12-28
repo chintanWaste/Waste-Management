@@ -1,5 +1,4 @@
 import { useState } from "react";
-import Button from "../../components/common/Button";
 import { TextInput } from "../../components/common/Field";
 import Modal from "../../components/common/Modal";
 import { Banner } from "../../components/common/States";
@@ -7,7 +6,7 @@ import { useAuth } from "../../context/AuthContext";
 import { saveEntryEdit } from "../../services/adminService";
 import { replaceCategoryLines, updateBatchAmounts } from "../../services/inwardService";
 import { date, kg } from "../../utils/format";
-import { BALANCE_TOLERANCE } from "./categorisation";
+import { BALANCE_TOLERANCE, amountsFromLines, sameAmounts } from "./categorisation";
 import GroupCategorySheet from "./GroupCategorySheet";
 
 /**
@@ -21,10 +20,13 @@ import GroupCategorySheet from "./GroupCategorySheet";
  * without the other: the lines have to add up to the total exactly, so a
  * changed total leaves the old break-up invalid by definition.
  *
- * So the sheet is asked for only once the total has moved. Until then the
- * dialog is the total box alone: the saved break-up still adds up, and making
- * someone type it again to close a dialog they opened by mistake would be
- * work for nothing.
+ * The sheet is on screen from the moment the dialog opens, with every group
+ * holding what it was saved with. Someone who comes here to move 20 kg from
+ * Paper to Plastic came for the break-up, not the weight, and the figures
+ * they are correcting are the ones they need to see; a dialog that showed
+ * only the total made them change it to reach them. Nothing is written unless
+ * a figure actually moves — Save stays disabled while the sheet still says
+ * what it said on opening.
  *
  * MMRF asks for one thing more. Its total is not a figure anyone recorded —
  * it is the sum of one row per centre — so a corrected total has to be said
@@ -46,6 +48,12 @@ export default function CategorisationEditDialog({ open, source, job, onSaved, o
 
   const originalTotal = Number(job?.totalKg) || 0;
   const [total, setTotal] = useState(() => String(originalTotal));
+
+  // The break-up as it was saved, and the sheet's boxes seeded from it. Held
+  // here rather than inside the sheet so the dialog can tell whether anything
+  // has actually been changed.
+  const [savedAmounts] = useState(() => amountsFromLines(job?.lines));
+  const [amountsEntered, setAmountsEntered] = useState(savedAmounts);
 
   // Pre-filled with what each row holds now: a corrected total usually comes
   // from one centre being wrong, and that is then one box to retype.
@@ -74,14 +82,24 @@ export default function CategorisationEditDialog({ open, source, job, onSaved, o
   const centresBalanced = !askCentres || Math.abs(centresRemaining) < BALANCE_TOLERANCE;
 
   /*
-   * A break-up that no longer adds up to its entry is the one case where the
-   * lines have to be re-enterable without touching the total: the total is
-   * already right — it was corrected on the entry tab — and the lines are what
-   * fell behind. The tab's own banner sends those rows here, so the sheet has
-   * to be there for them whether or not the box is touched.
+   * A break-up that no longer adds up to its entry — the total was corrected
+   * on the entry tab after the lines were saved, and nothing reopened this
+   * screen when it happened. The sheet is shown for every entry now, so this
+   * only decides what the banner above it says.
    */
   const stale = job?.Categorisation === "Does not match";
-  const askCategories = (totalChanged || stale) && centresBalanced;
+
+  const breakUpChanged = !sameAmounts(savedAmounts, amountsEntered);
+  const nothingChanged = !totalChanged && !breakUpChanged;
+
+  /** Why Save is held back, when it is. */
+  const blockedBecause = !totalValid
+    ? "Enter the total above."
+    : askCentres && !centresBalanced
+      ? `The ${source.rowNoun}s have to add up to ${kg(nextTotal)} first.`
+      : nothingChanged
+        ? "Nothing has changed yet."
+        : "";
 
   /** Called by the sheet once its figures add up to the total exactly. */
   const save = async (lines) => {
@@ -224,57 +242,44 @@ export default function CategorisationEditDialog({ open, source, job, onSaved, o
       )}
 
       {/*
-        The break-up is asked for only once the total has actually moved — or
-        for an entry whose break-up had already fallen out of step with it. A
-        total that still reads what it read when the dialog opened has a
-        break-up that already adds up to it, so putting the sheet on screen
-        would be asking for something nobody came to change — and re-entering
-        it by hand would be the only way out of the dialog.
+        The break-up is on screen from the start, holding what was saved. A
+        changed total leaves it no longer adding up, and the banner says so;
+        otherwise it is simply the figures as they stand, there to be
+        corrected.
       */}
-      {askCategories ? (
-        <div style={{ marginTop: 18 }}>
+      <div style={{ marginTop: 18 }}>
+        {(totalChanged || stale) && (
           <div style={{ marginBottom: 14 }}>
             <Banner tone="warn">
               {totalChanged
-                ? `The total has changed, so the break-up saved before it no longer adds up. ` +
-                  `Re-enter it below — it has to come to ${kg(nextTotal)} exactly.`
+                ? `The total has changed, so the break-up below no longer adds up to it. ` +
+                  `Correct it — it has to come to ${kg(nextTotal)} exactly.`
                 : `This entry's break-up adds up to ${kg(job.Categorised_Kg)}, not the ` +
-                  `${kg(originalTotal)} it records. Re-enter it below against the current total.`}
+                  `${kg(originalTotal)} it records. Correct it against the current total.`}
             </Banner>
           </div>
+        )}
 
-          <GroupCategorySheet
-            title="Categories of waste"
-            subtitle={
-              totalValid
-                ? `The new break-up replaces the one saved before it, and must add up to ${kg(nextTotal)}.`
-                : "Enter the total above before breaking it up."
-            }
-            totalKg={totalValid ? nextTotal : 0}
-            submitLabel="Save change"
-            onSubmit={save}
-            onCancel={onClose}
-          />
-        </div>
-      ) : (
-        <>
-          <div className="formactions">
-            <Button type="button" variant="secondary" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="button" disabled>
-              Save change
-            </Button>
-          </div>
-
-          <p className="u-small u-muted" style={{ textAlign: "right", marginTop: 8 }}>
-            {askCentres
-              ? `The ${source.rowNoun}s have to add up to ${kg(nextTotal)} before the ` +
-                "categories can be entered."
-              : "Change the total to enable this button — the categories are asked for again once it moves."}
-          </p>
-        </>
-      )}
+        <GroupCategorySheet
+          title="Categories of waste"
+          subtitle={
+            totalValid
+              ? `What this entry was broken into. Changing it replaces the saved break-up, and it must add up to ${kg(nextTotal)}.`
+              : "Enter the total above before breaking it up."
+          }
+          totalKg={totalValid ? nextTotal : 0}
+          // The break-up that is there now, so only what actually changed has
+          // to be typed.
+          initialAmounts={savedAmounts}
+          amounts={amountsEntered}
+          onAmountsChange={setAmountsEntered}
+          submitLabel="Save change"
+          submitDisabled={Boolean(blockedBecause)}
+          submitHint={blockedBecause}
+          onSubmit={save}
+          onCancel={onClose}
+        />
+      </div>
     </Modal>
   );
 }

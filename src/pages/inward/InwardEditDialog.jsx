@@ -15,6 +15,7 @@ import {
 import { viewUrl } from "../../services/drive";
 import { uploadPhotos } from "../../services/inwardService";
 import { date, kg } from "../../utils/format";
+import { amountsFromLines } from "./categorisation";
 import CategorySheet from "./CategorySheet";
 import GroupCategorySheet from "./GroupCategorySheet";
 
@@ -59,6 +60,12 @@ export default function InwardEditDialog({
   photosRequired = false,
   categorised = false,
   categoryLevel = "category",
+  /**
+   * The entry's saved Entry_Categories lines. A re-entered break-up starts
+   * from them, so what was counted before is there to correct rather than to
+   * remember and type again.
+   */
+  savedCategories = [],
   /** Optional caller check, e.g. one entry per vehicle per date. */
   validate,
   onSaved,
@@ -307,6 +314,7 @@ export default function InwardEditDialog({
               title="Categories of waste"
               subtitle={`Must add up to ${kg(nextTotal)}`}
               totalKg={nextTotal}
+              initialAmounts={amountsFromLines(savedCategories)}
               onSubmit={(lines) => save(lines)}
               onCancel={onClose}
             />
@@ -315,6 +323,7 @@ export default function InwardEditDialog({
               title="Categories of waste"
               subtitle={`Must add up to ${kg(nextTotal)}`}
               totalKg={nextTotal}
+              initialAmounts={amountsFromLines(savedCategories)}
               onSubmit={(lines) => save(lines)}
               onCancel={onClose}
             />

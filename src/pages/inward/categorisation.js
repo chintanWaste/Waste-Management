@@ -175,3 +175,52 @@ export function balanceOf(lines = [], totalKg) {
     balanced: Math.abs(remaining) < BALANCE_TOLERANCE && target > 0,
   };
 }
+
+/**
+ * Whether two sheets of typed figures say the same thing.
+ *
+ * A box left blank and a box holding 0 are the same claim — nothing was
+ * counted into that group — so both drop out before the comparison, and
+ * "399.86" and "399.860" are the same weight. Used to tell an edit that has
+ * actually moved something from one that was opened and closed again, which
+ * is what keeps a break-up from being rewritten, and logged, for nothing.
+ */
+export function sameAmounts(a = {}, b = {}) {
+  const clean = (amounts) => {
+    const out = new Map();
+    for (const [id, value] of Object.entries(amounts)) {
+      const n = Number(value);
+      if (!Number.isFinite(n) || n <= 0) continue;
+      out.set(id, n);
+    }
+    return out;
+  };
+
+  const left = clean(a);
+  const right = clean(b);
+  if (left.size !== right.size) return false;
+
+  for (const [id, value] of left) {
+    if (!right.has(id)) return false;
+    if (Math.abs(right.get(id) - value) >= BALANCE_TOLERANCE) return false;
+  }
+  return true;
+}
+
+/**
+ * A saved break-up as the sheet's own boxes, so re-entering one starts from
+ * what is already filled in rather than from an empty sheet.
+ *
+ * Keyed by Category_Id, which is what both sheets key their inputs by, and
+ * holding the figure as it was typed — litres for a group counted in litres,
+ * not the kg it was converted to — because that is the box it goes back into.
+ */
+export function amountsFromLines(lines = []) {
+  const out = {};
+  for (const line of lines) {
+    const entered = line.Quantity_Entered ?? line.Quantity_Kg;
+    if (entered === undefined || entered === "") continue;
+    out[String(line.Category_Id)] = String(entered);
+  }
+  return out;
+}

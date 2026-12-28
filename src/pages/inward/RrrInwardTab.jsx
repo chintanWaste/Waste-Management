@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Layers, Pencil } from "lucide-react";
+import { Pencil } from "lucide-react";
 import Badge from "../../components/common/Badge";
 import Button from "../../components/common/Button";
 import Card from "../../components/common/Card";
@@ -18,11 +18,10 @@ import { useAuth } from "../../context/AuthContext";
 import { useSettings } from "../../context/SettingsContext";
 import { useToast } from "../../context/ToastContext";
 import { useSheets } from "../../hooks/useSheets";
-import { saveCategoryLines, saveRrrInward } from "../../services/inwardService";
+import { saveRrrInward } from "../../services/inwardService";
 import { date, kg } from "../../utils/format";
 import { usableDrivers, usableVehicles } from "../../utils/expiry";
 import * as v from "../../utils/validators";
-import CategorySheet from "./CategorySheet";
 import InwardEditDialog from "./InwardEditDialog";
 import { useEntryDelete } from "./useEntryDelete";
 import { useCollectionDate } from "./useCollectionDate";
@@ -43,7 +42,6 @@ export default function RrrInwardTab() {
   const [values, setValues] = useState(EMPTY);
   const [photos, setPhotos] = useState([]);
   const [saving, setSaving] = useState(false);
-  const [categorising, setCategorising] = useState(null);
   const [editing, setEditing] = useState(null);
   const [viewing, setViewing] = useState(null);
 
@@ -90,33 +88,18 @@ export default function RrrInwardTab() {
       const entryId = await saveRrrInward({
         values: { ...values, Collection_Date: collectionDate }, photos, user,
       });
-      toast.success(`Entry ${entryId} saved`, "Now break the total into categories.");
+      toast.success(
+        `Entry ${entryId} saved`,
+        "Break the total into categories on the RRR Categorisation tab."
+      );
       setValues(EMPTY);
       setPhotos([]);
       reload();
-      setCategorising({
-        entryId,
-        totalKg: Number(values.Total_Waste_Collected_Kg),
-        label: `${values.Vehicle_Code} on ${date(collectionDate)}`,
-        collectionDate,
-      });
     } catch (err) {
       toast.error("Could not save the entry", err.message);
     } finally {
       setSaving(false);
     }
-  };
-
-  const submitCategories = async (lines) => {
-    await saveCategoryLines({
-      sourceType: "RRR",
-      entryRefId: categorising.entryId,
-      collectionDate: categorising.collectionDate,
-      lines, user,
-    });
-    toast.success("Categories submitted", `${categorising.entryId} is now categorised.`);
-    setCategorising(null);
-    reload();
   };
 
   const categorised = useMemo(() => {
@@ -128,18 +111,6 @@ export default function RrrInwardTab() {
       Categorisation: done.has(r.Entry_Id) ? "Done" : "Pending",
     }));
   }, [data.inwardRrr, data.entryCategories]);
-
-  if (categorising) {
-    return (
-      <CategorySheet
-        title="Categories of Waste"
-        subtitle={`${categorising.label} · total ${kg(categorising.totalKg)}`}
-        totalKg={categorising.totalKg}
-        onSubmit={submitCategories}
-        onCancel={() => setCategorising(null)}
-      />
-    );
-  }
 
   return (
     <>
@@ -220,31 +191,6 @@ export default function RrrInwardTab() {
                 render: (r) => <PhotoThumbs value={r.Photo_File_Ids} />,
               },
               { key: "Categorisation", header: "Categories", render: (r) => <Badge>{r.Categorisation}</Badge> },
-              {
-                key: "categorise", header: "", sortable: false, align: "center",
-                exportValue: () => "",
-                render: (r) => (
-                  <div className="u-row" style={{ gap: 4, justifyContent: "center" }}>
-                    {r.Categorisation === "Pending" && (
-                      <button
-                        type="button"
-                        className="btn btn--ghost btn--sm"
-                        onClick={() =>
-                          setCategorising({
-                            entryId: r.Entry_Id,
-                            totalKg: Number(r.Total_Waste_Collected_Kg),
-                            label: `${r.Vehicle_Code} on ${date(r.Collection_Date)}`,
-                            collectionDate: r.Collection_Date,
-                          })
-                        }
-                      >
-                        <Layers size={13} aria-hidden="true" />
-                        Categories
-                      </button>
-                    )}
-                  </div>
-                ),
-              },
               rowActionsColumn({
                 idKey: "Entry_Id",
                 canWrite: isWriteConfigured(),
@@ -308,6 +254,7 @@ export default function RrrInwardTab() {
           quantityField="Total_Waste_Collected_Kg"
           label={`${editing.Vehicle_Code} on ${date(editing.Collection_Date)}`}
           categorised
+          categoryLevel="group"
           /*
            * Everything the entry was recorded with can be corrected, not the
            * total alone: a trip entered against the wrong vehicle, driver,

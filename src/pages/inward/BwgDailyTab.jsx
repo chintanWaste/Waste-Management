@@ -87,10 +87,12 @@ export default function BwgDailyTab() {
   );
 
   const total = eligible.reduce((sum, b) => sum + (Number(amounts[b.BWG_Code]) || 0), 0);
-  const allFilled =
+  // One figure is enough to submit: a BWG left blank is recorded as 0, so the
+  // entry can be made without typing a zero into every row.
+  const anyFilled =
     eligible.length > 0 &&
-    eligible.every((b) => amounts[b.BWG_Code] !== undefined && amounts[b.BWG_Code] !== "");
-  const canSave = allFilled && !dateError && !existing;
+    eligible.some((b) => amounts[b.BWG_Code] !== undefined && String(amounts[b.BWG_Code]).trim() !== "");
+  const canSave = anyFilled && !dateError && !existing;
 
   const submit = async () => {
     setSaving(true);
@@ -276,8 +278,8 @@ export default function BwgDailyTab() {
 
             <div className="formactions">
               <span className="u-small u-muted u-grow">
-                Enter 0 for a BWG with no collection that day. There is no draft — submit once
-                every figure is available.
+                A BWG left blank is recorded as 0. Fill at least one row to submit — there is
+                no draft, so submit once the figures are available.
               </span>
               <Button onClick={submit} disabled={!canSave || saving}>
                 {saving ? "Saving…" : "Submit entry"}

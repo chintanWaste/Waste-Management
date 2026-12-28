@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import Badge from "../../components/common/Badge";
 import Button from "../../components/common/Button";
 import Card from "../../components/common/Card";
 import ConfirmDialog from "../../components/common/ConfirmDialog";
@@ -14,20 +15,24 @@ import { useToast } from "../../context/ToastContext";
 import { active, useSheets } from "../../hooks/useSheets";
 import { useUserNames } from "../../hooks/useUserNames";
 import { deleteInwardBatch, saveMmrfInward } from "../../services/inwardService";
-import { date, kg, num, today } from "../../utils/format";
+import { date, kg, num } from "../../utils/format";
 import BatchEntryDialog from "./BatchEntryDialog";
 import { useCollectionDate } from "./useCollectionDate";
 
 /**
  * Section 12.2 — MMRF inward.
- * One entry per MMRF per date, recorded as a total only: no categories,
- * no photos, and not tracked for certificates.
+ *
+ * One entry per MMRF per date, recorded as a total: no photos, and not
+ * tracked for certificates. The total is broken into waste categories
+ * afterwards, on the MMRF Categorisation tab, the same two-step shape BWG
+ * has — so this tab shows only whether that has been done, and the break-up
+ * itself is entered there.
  */
 export default function MmrfInwardTab() {
   const { user, isAdmin } = useAuth();
   const { list } = useSettings();
   const toast = useToast();
-  const { data, loading, error, reload } = useSheets(["mmrfs", "inwardMmrf"]);
+  const { data, loading, error, reload } = useSheets(["mmrfs", "inwardMmrf", "entryCategories"]);
   const { nameOf } = useUserNames(); // the entry stores a User_Id, not a name
 
   const [area, setArea] = useState("");
@@ -56,8 +61,12 @@ export default function MmrfInwardTab() {
   );
 
   const total = centres.reduce((sum, m) => sum + (Number(amounts[m.MMRF_Code]) || 0), 0);
-  const allFilled = centres.length > 0 && centres.every((m) => amounts[m.MMRF_Code] !== undefined && amounts[m.MMRF_Code] !== "");
-  const canSave = Boolean(area) && Boolean(collectionDate) && !dateError && allFilled && !existing;
+  // One figure is enough to submit: a centre left blank is recorded as 0, so
+  // the entry can be made without typing a zero into every row.
+  const anyFilled =
+    centres.length > 0 &&
+    centres.some((m) => amounts[m.MMRF_Code] !== undefined && String(amounts[m.MMRF_Code]).trim() !== "");
+  const canSave = Boolean(area) && Boolean(collectionDate) && !dateError && anyFilled && !existing;
 
   const submit = async () => {
     setSaving(true);
@@ -93,6 +102,9 @@ export default function MmrfInwardTab() {
         rows: entry.rows,
         label: `${entry.Area} ${entry.Collection_Date}`,
         user,
+        // The break-up is filed against the batch, so it goes with it.
+        sourceType: "MMRF",
+        entryRefId: entry.id,
       });
       setConfirming(null);
       toast.success(
@@ -127,10 +139,26 @@ export default function MmrfInwardTab() {
       entry.Centres += 1;
       entry.rows.push(row);
     }
-    return [...byBatch.values()].sort((a, b) =>
-      String(b.Collection_Date).localeCompare(String(a.Collection_Date))
+
+    /*
+     * Whether the batch has been broken into categories on the MMRF
+     * Categorisation tab. Read off the lines themselves rather than a status
+     * column, because the lines are what stock and the reports actually count
+     * — a column could say Done while the break-up had been removed.
+     */
+    const categorised = new Set(
+      data.entryCategories
+        .filter((l) => l.Source_Type === "MMRF")
+        .map((l) => String(l.Entry_Ref_Id))
     );
-  }, [data.inwardMmrf]);
+
+    return [...byBatch.values()]
+      .map((e) => ({
+        ...e,
+        Categorisation: categorised.has(String(e.id)) ? "Done" : "Pending",
+      }))
+      .sort((a, b) => String(b.Collection_Date).localeCompare(String(a.Collection_Date)));
+  }, [data.inwardMmrf, data.entryCategories]);
 
   return (
     <>
@@ -171,7 +199,21 @@ export default function MmrfInwardTab() {
         {!area ? (
           <EmptyState title="Choose an Area" text="The active centres of that area will be listed here." />
         ) : centres.length === 0 ? (
-          <EmptyState title="No Active Centres" text={`No MMRF / RRR Centre is active in ${area}.`} />
+          /*
+           * An MMRF entry is one row per centre, so with no centre in the area
+           * there is nothing to weigh against and no total to calculate. The
+           * area list is fixed by the specification (MCD, NDMC, Others), so an
+           * area can perfectly well have no centre yet — say where one is
+           * added rather than leaving a dead end.
+           */
+          <EmptyState
+            title="No Active Centres"
+            text={
+              `No MMRF / RRR Centre is active in ${area}, so there is nothing to record ` +
+              "a weight against. Add one under Onboarding > MMRF / RRR Centres, or " +
+              "choose another area."
+            }
+          />
         ) : (
           <div className="tablewrap" style={{ marginTop: 16 }}>
             <table className="table">
@@ -209,7 +251,7 @@ export default function MmrfInwardTab() {
         {area && centres.length > 0 && (
           <div className="formactions">
             <span className="u-small u-muted u-grow">
-              Enter 0 for a centre that collected nothing. Every row must have a value.
+              A centre left blank is recorded as 0. Fill at least one row to submit.
             </span>
             <Button onClick={submit} disabled={!canSave || saving}>
               {saving ? "Saving…" : "Submit entry"}
@@ -239,6 +281,10 @@ export default function MmrfInwardTab() {
                 // history; the reader wants the person.
                 render: (r) => nameOf(r.Created_By) || "—",
                 exportValue: (r) => nameOf(r.Created_By),
+              },
+              {
+                key: "Categorisation", header: "Categories",
+                render: (r) => <Badge>{r.Categorisation}</Badge>,
               },
               rowActionsColumn({
                 idKey: "id",

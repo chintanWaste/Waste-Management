@@ -16,6 +16,7 @@ import { viewUrl } from "../../services/drive";
 import { uploadPhotos } from "../../services/inwardService";
 import { date, kg } from "../../utils/format";
 import CategorySheet from "./CategorySheet";
+import GroupCategorySheet from "./GroupCategorySheet";
 
 /**
  * Edit one inward entry — sections 3.3 and 12.4.
@@ -35,10 +36,17 @@ import CategorySheet from "./CategorySheet";
  * evidence is destroyed from a screen like this.
  *
  * `categorised` marks the sources whose total is broken down in
- * Entry_Categories — RRR on Wheels, Special collection and BWG
+ * Entry_Categories — MMRF, RRR on Wheels, Special collection and BWG
  * characterisation. For those, changing the total means the break-up no
  * longer adds up, so section 12.4 requires it to be re-entered in the same
  * step. The sheet below only appears once the total has actually changed.
+ *
+ * `categoryLevel` says how deep that re-entry goes, and must match the level
+ * the source was categorised at in the first place — "group" for MMRF, RRR on
+ * Wheels and Special collection, which stop at the material group, and
+ * "category" for BWG characterisation, which records all three levels. Asking
+ * at the wrong level would file the replacement under ids the original break-up
+ * never used.
  */
 export default function InwardEditDialog({
   open,
@@ -50,6 +58,7 @@ export default function InwardEditDialog({
   photoField,
   photosRequired = false,
   categorised = false,
+  categoryLevel = "category",
   /** Optional caller check, e.g. one entry per vehicle per date. */
   validate,
   onSaved,
@@ -293,13 +302,23 @@ export default function InwardEditDialog({
             Re-enter it below — the edit cannot be submitted until the categories
             match {kg(nextTotal)} exactly.
           </Banner>
-          <CategorySheet
-            title="Categories of waste"
-            subtitle={`Must add up to ${kg(nextTotal)}`}
-            totalKg={nextTotal}
-            onSubmit={(lines) => save(lines)}
-            onCancel={onClose}
-          />
+          {categoryLevel === "group" ? (
+            <GroupCategorySheet
+              title="Categories of waste"
+              subtitle={`Must add up to ${kg(nextTotal)}`}
+              totalKg={nextTotal}
+              onSubmit={(lines) => save(lines)}
+              onCancel={onClose}
+            />
+          ) : (
+            <CategorySheet
+              title="Categories of waste"
+              subtitle={`Must add up to ${kg(nextTotal)}`}
+              totalKg={nextTotal}
+              onSubmit={(lines) => save(lines)}
+              onCancel={onClose}
+            />
+          )}
         </div>
       ) : (
         <div className="formactions">

@@ -2,13 +2,11 @@ import { useMemo, useState } from "react";
 import Card from "../../components/common/Card";
 import ExportMenu from "../../components/common/ExportMenu";
 import DataTable from "../../components/common/DataTable";
-import { SelectInput } from "../../components/common/Field";
 import PageHeader from "../../components/common/PageHeader";
 import Tabs from "../../components/common/Tabs";
 import { Banner, ErrorState, SkeletonRows } from "../../components/common/States";
-import { SETTING, SOURCE_TYPE_LABEL } from "../../config/appConfig";
+import { SOURCE_TYPE_LABEL } from "../../config/appConfig";
 import { useAuth } from "../../context/AuthContext";
-import { useSettings } from "../../context/SettingsContext";
 import { useSheets } from "../../hooks/useSheets";
 import useStickyTab from "../../hooks/useStickyTab";
 import {
@@ -37,7 +35,6 @@ const startOfMonth = () => {
 /** Section 13 — stock by source type, stream, material group and category. */
 export default function StockPage() {
   const { canUseSource, isAdmin, user } = useAuth();
-  const { list } = useSettings();
 
   const { data, loading, error, reload } = useSheets([
     "entryCategories", "dispatch", "dispatchLines",
@@ -51,6 +48,13 @@ export default function StockPage() {
   const [to, setTo] = useState(toInputDate(new Date()));
 
   const isMmrf = activeSource === "MMRF";
+
+  /*
+   * Only BWG is characterised down to the individual category. The other
+   * three record their break-up per material group, so their stock stops
+   * there too — see GroupCategorySheet.
+   */
+  const showCategories = activeSource === "BWG";
 
   const categoryRows = useMemo(() => {
     if (isMmrf) return [];
@@ -108,6 +112,8 @@ export default function StockPage() {
       out.push({ Level: "Stream", Name: stream.name, Opening: stream.opening, Collected: stream.collected, Dispatched: stream.dispatched, Closing: stream.closing });
       for (const group of stream.groups) {
         out.push({ Level: "Material group", Name: group.name, Opening: group.opening, Collected: group.collected, Dispatched: group.dispatched, Closing: group.closing });
+        // The export carries exactly what the table shows, no more.
+        if (!showCategories) continue;
         for (const item of group.items) {
           out.push({ Level: "Category", Name: item.name, Opening: item.opening, Collected: item.collected, Dispatched: item.dispatched, Closing: item.closing });
         }
@@ -117,7 +123,7 @@ export default function StockPage() {
       out.push({ Level: "Uncategorised", Name: "", Opening: uncategorisedRow.opening, Collected: uncategorisedRow.collected, Dispatched: 0, Closing: uncategorisedRow.closing });
     }
     return out;
-  }, [isMmrf, mmrfRows, streams, uncategorisedRow]);
+  }, [isMmrf, mmrfRows, streams, uncategorisedRow, showCategories]);
 
   const exportColumns = [
     { key: "Level", header: "Level" },
@@ -176,7 +182,13 @@ export default function StockPage() {
 
       <Card
         title={`${SOURCE_TYPE_LABEL[activeSource]} stock`}
-        subtitle={isMmrf ? "Totals per centre — MMRF waste has no categories" : "Expand a stream to see its material groups and categories"}
+        subtitle={
+          isMmrf
+            ? "Totals per centre — MMRF waste has no categories"
+            : showCategories
+              ? "Expand a stream to see its material groups and categories"
+              : "Expand a category to see its sub-categories"
+        }
         flush
       >
         {loading ? (
@@ -198,7 +210,11 @@ export default function StockPage() {
             ]}
           />
         ) : (
-          <StockTable streams={streams} uncategorisedRow={uncategorisedRow} />
+          <StockTable
+            streams={streams}
+            uncategorisedRow={uncategorisedRow}
+            showCategories={showCategories}
+          />
         )}
       </Card>
     </>

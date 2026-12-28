@@ -5,8 +5,16 @@ import { num } from "../../utils/format";
 
 const cell = (value) => (value ? num(value, 2) : "—");
 
-/** Expandable stream > material group > category rows (section 13.2). */
-export default function StockTable({ streams, uncategorisedRow }) {
+/**
+ * Expandable stream > material group > category rows (section 13.2).
+ *
+ * `showCategories` false stops at the material group. MMRF, RRR on Wheels and
+ * Special collection are categorised only that far — their inward break-up
+ * records a figure per group and never names a category under it — so a
+ * category line on their stock would be an empty row dressed as a figure.
+ * BWG is characterised to the category and keeps all three levels.
+ */
+export default function StockTable({ streams, uncategorisedRow, showCategories = true }) {
   const [openStreams, setOpenStreams] = useState(() => new Set());
   const [openGroups, setOpenGroups] = useState(() => new Set());
 
@@ -46,7 +54,7 @@ export default function StockTable({ streams, uncategorisedRow }) {
       <table className="table stocktable">
         <thead>
           <tr>
-            <th>Stream · material group · category</th>
+            <th>{showCategories ? "Stream · material group · category" : "Category · sub-category"}</th>
             <th className="u-right">Opening (kg)</th>
             <th className="u-right">Collected (kg)</th>
             <th className="u-right">Dispatched (kg)</th>
@@ -81,14 +89,19 @@ export default function StockTable({ streams, uncategorisedRow }) {
                     return [
                       <tr key={key} className="stockrow stockrow--group">
                         <td>
-                          <button
-                            className="stocktoggle stocktoggle--indent"
-                            onClick={() => toggle(openGroups, key, setOpenGroups)}
-                            aria-expanded={groupOpen}
-                          >
-                            {groupOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-                            {group.name}
-                          </button>
+                          {showCategories ? (
+                            <button
+                              className="stocktoggle stocktoggle--indent"
+                              onClick={() => toggle(openGroups, key, setOpenGroups)}
+                              aria-expanded={groupOpen}
+                            >
+                              {groupOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+                              {group.name}
+                            </button>
+                          ) : (
+                            /* Nothing to open, so no control that suggests there is. */
+                            <span className="stockgroupname">{group.name}</span>
+                          )}
                         </td>
                         <td className="u-right u-mono">{cell(group.opening)}</td>
                         <td className="u-right u-mono">{cell(group.collected)}</td>
@@ -96,7 +109,7 @@ export default function StockTable({ streams, uncategorisedRow }) {
                         <td className="u-right u-mono">{cell(group.closing)}</td>
                       </tr>,
 
-                      ...(groupOpen
+                      ...(showCategories && groupOpen
                         ? group.items.map((item) => (
                             <tr key={item.categoryId} className="stockrow stockrow--item">
                               <td className="stockitem">{item.name}</td>

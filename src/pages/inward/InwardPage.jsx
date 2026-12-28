@@ -6,20 +6,45 @@ import { useAuth } from "../../context/AuthContext";
 import useStickyTab from "../../hooks/useStickyTab";
 import BwgCharacterisationTab from "./BwgCharacterisationTab";
 import BwgDailyTab from "./BwgDailyTab";
+import GroupCategorisationTab from "./GroupCategorisationTab";
 import MmrfInwardTab from "./MmrfInwardTab";
 import RrrInwardTab from "./RrrInwardTab";
 import SpecialCollectionTab from "./SpecialCollectionTab";
+import { MMRF_SOURCE, RRR_SOURCE, SPECIAL_SOURCE } from "./inwardSources";
 
 /**
  * Section 12 — inward entry.
- * Five tabs; a Supervisor sees only the tabs of their assigned source types.
+ *
+ * Every source type is two tabs: the entry, where the day's total is recorded,
+ * and the categorisation, where that total is broken into waste categories
+ * afterwards. BWG has worked that way from the start; MMRF, RRR on Wheels and
+ * Special collection now read the same, so the order of work is the same
+ * whichever source someone is on.
+ *
+ * BWG Categorisation records all three levels — stream, material group and the
+ * individual category — because it is a sampling exercise. The other three
+ * stop at the material group, which is as far as sorting goes at the gate.
+ *
+ * A Supervisor sees only the tabs of their assigned source types.
  */
 const ALL_TABS = [
   { key: "mmrf", label: "MMRF", source: "MMRF", Component: MmrfInwardTab },
+  {
+    key: "mmrfCategories", label: "MMRF Categorisation", source: "MMRF",
+    Component: () => <GroupCategorisationTab source={MMRF_SOURCE} />,
+  },
   { key: "rrr", label: "RRR on Wheels", source: "RRR", Component: RrrInwardTab },
+  {
+    key: "rrrCategories", label: "RRR Categorisation", source: "RRR",
+    Component: () => <GroupCategorisationTab source={RRR_SOURCE} />,
+  },
   { key: "bwg", label: "BWG daily", source: "BWG", Component: BwgDailyTab },
   { key: "characterisation", label: "BWG Categorisation", source: "BWG", Component: BwgCharacterisationTab },
   { key: "special", label: "Special collection", source: "SPECIAL", Component: SpecialCollectionTab },
+  {
+    key: "specialCategories", label: "Special Categorisation", source: "SPECIAL",
+    Component: () => <GroupCategorisationTab source={SPECIAL_SOURCE} />,
+  },
 ];
 
 export default function InwardPage() {

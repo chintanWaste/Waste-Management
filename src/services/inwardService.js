@@ -372,6 +372,25 @@ async function removeCategoryLines({ sourceType, entryRefId, user }) {
 }
 
 /**
+ * Delete an entry's category break-up, leaving the entry itself alone
+ * (section 12.4).
+ *
+ * The inward entry is the record of what was collected and weighed; the
+ * break-up is a later reading of it. Getting the break-up wrong is not a
+ * reason to lose the weight, so this removes only the lines and puts the entry
+ * back to Pending, ready to be categorised again. Each line is archived to
+ * Deleted_Items on the way out like any other delete.
+ */
+export async function deleteCategoryBreakup({ sourceType, entryRefId, user }) {
+  requireWrite();
+  const removed = await removeCategoryLines({ sourceType, entryRefId, user });
+  if (!removed) {
+    throw new Error("There is no category break-up on this entry to delete.");
+  }
+  return { removed };
+}
+
+/**
  * Delete one inward entry and whatever hangs off it (section 12.8).
  *
  * The category break-up goes first: a line whose entry is gone is invisible on
@@ -405,9 +424,17 @@ export async function deleteInwardEntry({ tab, id, label, user }) {
  * right. A failure part-way leaves the rest in place rather than being undone:
  * the ones already gone are in Deleted_Items, and the entry is still listed,
  * so the delete can simply be repeated.
+ *
+ * `sourceType` and `entryRefId` name the batch's category break-up, which has
+ * to go with it for the same reason a single entry's does: the batch is what
+ * the break-up was filed against, and lines left behind would go on counting
+ * in stock with nothing on screen to show for them. A batch that was never
+ * categorised simply has none to remove.
  */
-export async function deleteInwardBatch({ tab, rows, label, user }) {
+export async function deleteInwardBatch({ tab, rows, label, user, sourceType, entryRefId }) {
   requireWrite();
+
+  const categoryLines = await removeCategoryLines({ sourceType, entryRefId, user });
 
   let removed = 0;
   for (const row of rows) {
@@ -420,7 +447,7 @@ export async function deleteInwardBatch({ tab, rows, label, user }) {
     removed += 1;
   }
 
-  return { removed };
+  return { removed, categoryLines };
 }
 
 /**

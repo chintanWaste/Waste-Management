@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Layers, Pencil } from "lucide-react";
+import { Pencil } from "lucide-react";
 import Badge from "../../components/common/Badge";
 import Button from "../../components/common/Button";
 import Card from "../../components/common/Card";
@@ -17,12 +17,11 @@ import { useAuth } from "../../context/AuthContext";
 import { useSettings } from "../../context/SettingsContext";
 import { useToast } from "../../context/ToastContext";
 import { active, useSheets } from "../../hooks/useSheets";
-import { saveCategoryLines, saveSpecialInward } from "../../services/inwardService";
+import { saveSpecialInward } from "../../services/inwardService";
 import { date, kg } from "../../utils/format";
 import { usableDrivers, usableVehicles } from "../../utils/expiry";
 import * as v from "../../utils/validators";
 import { INWARD_SPECIAL, isWriteConfigured } from "../../config/driveSchema";
-import CategorySheet from "./CategorySheet";
 import InwardEditDialog from "./InwardEditDialog";
 import { useEntryDelete } from "./useEntryDelete";
 import { useCollectionDate } from "./useCollectionDate";
@@ -47,7 +46,6 @@ export default function SpecialCollectionTab() {
   const [values, setValues] = useState(EMPTY);
   const [photos, setPhotos] = useState([]);
   const [saving, setSaving] = useState(false);
-  const [categorising, setCategorising] = useState(null);
   const [editing, setEditing] = useState(null);
   const [viewing, setViewing] = useState(null);
 
@@ -90,30 +88,18 @@ export default function SpecialCollectionTab() {
       const code = await saveSpecialInward({
         values: { ...values, Collection_Date: collectionDate }, photos, user,
       });
-      toast.success(`Entry ${code} saved`, "Now break the total into categories.");
-      const totalKg = Number(values.Total_Waste_Collected_Kg);
-      const location = values.Location;
+      toast.success(
+        `Entry ${code} saved`,
+        "Break the total into categories on the Special Categorisation tab."
+      );
       setValues(EMPTY);
       setPhotos([]);
       reload();
-      setCategorising({ entryId: code, totalKg, label: `${code} · ${location}`, collectionDate });
     } catch (err) {
       toast.error("Could not save the entry", err.message);
     } finally {
       setSaving(false);
     }
-  };
-
-  const submitCategories = async (lines) => {
-    await saveCategoryLines({
-      sourceType: "SPECIAL",
-      entryRefId: categorising.entryId,
-      collectionDate: categorising.collectionDate,
-      lines, user,
-    });
-    toast.success("Categories submitted", `${categorising.entryId} is now categorised.`);
-    setCategorising(null);
-    reload();
   };
 
   const entries = useMemo(() => {
@@ -126,18 +112,6 @@ export default function SpecialCollectionTab() {
       Collector: r.Vendor_Code || r.Vehicle_Code || "—",
     }));
   }, [data.inwardSpecial, data.entryCategories]);
-
-  if (categorising) {
-    return (
-      <CategorySheet
-        title="Categories of Waste"
-        subtitle={`${categorising.label} · total ${kg(categorising.totalKg)}`}
-        totalKg={categorising.totalKg}
-        onSubmit={submitCategories}
-        onCancel={() => setCategorising(null)}
-      />
-    );
-  }
 
   return (
     <>
@@ -249,31 +223,6 @@ export default function SpecialCollectionTab() {
                 render: (r) => <PhotoThumbs value={r.Photo_File_Ids} />,
               },
               { key: "Categorisation", header: "Categories", render: (r) => <Badge>{r.Categorisation}</Badge> },
-              {
-                key: "categorise", header: "", sortable: false, align: "center",
-                exportValue: () => "",
-                render: (r) => (
-                  <div className="u-row" style={{ gap: 4, justifyContent: "center" }}>
-                    {r.Categorisation === "Pending" && (
-                      <button
-                        type="button"
-                        className="btn btn--ghost btn--sm"
-                        onClick={() =>
-                          setCategorising({
-                            entryId: r.Entry_Code,
-                            totalKg: Number(r.Total_Waste_Collected_Kg),
-                            label: `${r.Entry_Code} · ${r.Location}`,
-                            collectionDate: r.Collection_Date,
-                          })
-                        }
-                      >
-                        <Layers size={13} aria-hidden="true" />
-                        Categories
-                      </button>
-                    )}
-                  </div>
-                ),
-              },
               rowActionsColumn({
                 idKey: "Entry_Code",
                 canWrite: isWriteConfigured(),
@@ -337,6 +286,7 @@ export default function SpecialCollectionTab() {
           quantityField="Total_Waste_Collected_Kg"
           label={`${editing.Entry_Code} · ${editing.Location}`}
           categorised
+          categoryLevel="group"
           onSaved={() => { setEditing(null); reload(); }}
           onClose={() => setEditing(null)}
         />

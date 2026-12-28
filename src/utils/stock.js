@@ -227,19 +227,24 @@ export function mmrfStock({ inwardMmrf, dispatch, from, to }) {
 
 /**
  * Stock available to dispatch on a date (section 5.1):
- * categorised inward up to the day BEFORE the dispatch date, minus all
+ * categorised inward up to and including the dispatch date, minus all
  * dispatches up to and including it. Returns { categoryId: kg }.
+ *
+ * The cut-off used to be the day before, which held back anything collected
+ * and categorised on the dispatch date itself. In practice a collection is
+ * weighed, categorised and sent on to the vendor the same day, and waiting a
+ * day to record that is not how the work runs — so what has been categorised
+ * is what can go out, whether it came in today or last month.
+ *
+ * Dispatches still count up to and including the date, so nothing can be sent
+ * out twice.
  */
 export function availableOn({ sourceType, dispatchDate, entryCategories, dispatch, dispatchLines }) {
-  const dayBefore = new Date(parseDate(dispatchDate));
-  dayBefore.setDate(dayBefore.getDate() - 1);
-  const cutoff = dayBefore.toISOString().slice(0, 10);
-
   const available = {};
 
   for (const line of entryCategories) {
     if (line.Source_Type !== sourceType) continue;
-    if (!onOrBefore(line.Collection_Date, cutoff)) continue;
+    if (!onOrBefore(line.Collection_Date, dispatchDate)) continue;
     available[line.Category_Id] = (available[line.Category_Id] || 0) + num(line.Quantity_Kg);
   }
 
@@ -263,16 +268,18 @@ export function availableOn({ sourceType, dispatchDate, entryCategories, dispatc
   return available;
 }
 
-/** MMRF total available to dispatch on a date, per centre. */
+/**
+ * MMRF total available to dispatch on a date, per centre.
+ *
+ * Counts collection up to and including the dispatch date, for the same
+ * reason as availableOn above: a centre's waste can leave the day it was
+ * recorded.
+ */
 export function mmrfAvailableOn({ mmrfCode, dispatchDate, inwardMmrf, dispatch }) {
-  const dayBefore = new Date(parseDate(dispatchDate));
-  dayBefore.setDate(dayBefore.getDate() - 1);
-  const cutoff = dayBefore.toISOString().slice(0, 10);
-
   let total = 0;
   for (const row of inwardMmrf) {
     if (!live(row) || row.MMRF_Code !== mmrfCode) continue;
-    if (onOrBefore(row.Collection_Date, cutoff)) total += num(row.Waste_Collected_Kg);
+    if (onOrBefore(row.Collection_Date, dispatchDate)) total += num(row.Waste_Collected_Kg);
   }
   for (const row of dispatch) {
     if (!live(row) || row.Source_Type !== "MMRF" || row.Source_Ref !== mmrfCode) continue;

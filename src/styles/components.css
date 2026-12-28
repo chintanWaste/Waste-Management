@@ -234,6 +234,20 @@
 
 /* ---------- Category sheet (section 12.4) ---------- */
 
+/*
+ * The sheet fills what is left of the window below the chrome above it: the
+ * top bar (64), the content padding (22 top and bottom), the page heading
+ * (69) and the tab strip (55) — 232px in all.
+ *
+ * The figure used to be 160, which left the sheet 72px taller than the room
+ * it had. The window then scrolled, and because the footer is the sheet's
+ * last row it ended up pinned over the categories rather than under them.
+ *
+ * The @supports block below swaps vh for dvh, for the mobile browsers whose
+ * collapsing address bar makes vh too tall. It is a separate rule rather than
+ * a second declaration because the build minifier keeps only the last of two
+ * identical properties, which would drop the fallback instead of layering it.
+ */
 .catsheet {
   background: var(--c-surface);
   border: 1px solid var(--c-line);
@@ -241,7 +255,13 @@
   box-shadow: var(--sh-1);
   display: flex;
   flex-direction: column;
-  max-height: calc(100vh - 160px);
+  max-height: calc(100vh - 232px);
+  /* Nothing may be drawn outside the rounded box, however long the master. */
+  overflow: hidden;
+}
+
+@supports (height: 100dvh) {
+  .catsheet { max-height: calc(100dvh - 232px); }
 }
 
 .catsheet__head {
@@ -251,7 +271,17 @@
   border-bottom: 1px solid var(--c-line);
 }
 
-.catsheet__body { overflow-y: auto; padding: 4px 16px 16px; flex: 1; }
+/*
+ * min-height: 0 is what lets this actually shrink. A flex item will not go
+ * below the height of its own content without it, which would push the sheet
+ * past its max-height again however the budget above is counted.
+ */
+.catsheet__body {
+  overflow-y: auto;
+  padding: 4px 16px 16px;
+  flex: 1 1 auto;
+  min-height: 0;
+}
 
 .catgroup { margin-top: 18px; }
 .catgroup__stream {
@@ -384,7 +414,13 @@
   border-top: 1px solid var(--c-line);
   background: var(--c-surface-2);
   border-radius: 0 0 var(--r-md) var(--r-md);
-  position: sticky; bottom: 0;
+  /*
+   * The last row of a flex column that already fits the window, so it sits
+   * under the categories on its own. It was sticky, which did nothing while
+   * the sheet fitted and floated it over the rows when the sheet did not —
+   * the shrinking is the body's job, not the footer's.
+   */
+  flex: 0 0 auto;
 }
 .catsheet__foot--ok { background: var(--c-ok-bg); }
 .catsheet__counter { font-size: 13.5px; color: var(--c-body); font-variant-numeric: tabular-nums; }
@@ -392,7 +428,15 @@
 .catsheet__balanced { color: var(--c-ok); font-weight: 650; display: inline-flex; align-items: center; gap: 4px; }
 .catsheet__over { color: var(--c-danger); font-weight: 600; }
 
+@supports (height: 100dvh) {
+  @media (max-width: 640px) {
+    .catsheet { max-height: calc(100dvh - 212px); }
+  }
+}
+
 @media (max-width: 640px) {
+  /* Narrower screens pad the content less, so the sheet gets that back. */
+  .catsheet { max-height: calc(100vh - 212px); }
   .catsheet__foot { flex-direction: column; align-items: stretch; }
   .catsheet__foot .u-row { justify-content: stretch; }
   .catsheet__foot .btn { flex: 1; }
@@ -422,6 +466,15 @@
 .stocktoggle--indent { margin-left: 18px; font-weight: 600; font-size: 12.5px; color: var(--c-body); }
 
 .stockitem { padding-left: 54px !important; color: var(--c-body); }
+
+/* A material group that cannot be opened, where stock stops at that level.
+   Lines up with the groups that can, so the column reads straight down. */
+.stockgroupname {
+  display: inline-block;
+  margin-left: 38px;
+  font-weight: 600; font-size: 12.5px;
+  color: var(--c-body);
+}
 
 /* ---------- Export menu ---------- */
 

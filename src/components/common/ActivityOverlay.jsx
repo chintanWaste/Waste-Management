@@ -32,7 +32,26 @@ export default function ActivityOverlay() {
     };
   }, [waiting]);
 
-  if (!saving && !(waiting && slowRead)) return null;
+  const show = saving || (waiting && slowRead);
+
+  /*
+   * Hold the page still while it is up, the way a dialog does.
+   *
+   * The overlay is fixed, so it stayed put while the form behind it scrolled
+   * away underneath — a spinner floating over a page that moves reads as a
+   * page still in use, and the save it is waiting on is the one thing that
+   * cannot be interrupted. The previous value is put back rather than cleared,
+   * so a save started from inside a dialog leaves that dialog's own lock
+   * standing when the spinner goes.
+   */
+  useEffect(() => {
+    if (!show) return undefined;
+    const { overflow } = document.body.style;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = overflow; };
+  }, [show]);
+
+  if (!show) return null;
 
   return (
     <div

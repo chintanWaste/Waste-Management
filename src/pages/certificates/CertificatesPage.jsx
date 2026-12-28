@@ -19,6 +19,9 @@ export default function CertificatesPage() {
   const { data, loading, error, reload } = useSheets([
     "vendors", "bwgs", "dispatch", "dispatchLines",
     "vendorCertificates", "diversionCertificates", "settings", "inwardBwg",
+    // What a BWG's collection was characterised into, so the diversion form
+    // can say how much of the chosen material group it has actually given us.
+    "bwgCharacterisation", "entryCategories",
   ]);
 
   const shared = { data, reload, loading, error };

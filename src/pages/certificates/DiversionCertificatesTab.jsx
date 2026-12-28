@@ -12,15 +12,14 @@ import { useCategories } from "../../hooks/useCategories";
 import { active } from "../../hooks/useSheets";
 import { issueDiversionCertificate } from "../../services/certificateService";
 import {
-  eligibleCertificates, nextDiversionNumber,
-  overIssuedWarning, suggestedProcessingMethod,
+  bwgCertificationSummary, eligibleCertificates,
+  nextDiversionNumber, overIssuedWarning, suggestedProcessingMethod,
 } from "../../utils/certificates";
 import { date, kg, today } from "../../utils/format";
 
 const EMPTY = {
   BWG_Code: "", Material_Group: "", Vendor_Certificate_Id: "",
-  Quantity_Kg: "", Processing_Method: "",
-  Period_From: "", Period_To: "", Certificate_Date: today(),
+  Quantity_Kg: "", Processing_Method: "", Certificate_Date: today(),
 };
 
 /** Section 15.2 — issue a diversion certificate to a BWG. */
@@ -54,6 +53,28 @@ export default function DiversionCertificatesTab({ data, reload }) {
 
   const source = eligible.find((c) => c.Certificate_Id === values.Vendor_Certificate_Id);
 
+  /**
+   * What this BWG has given us and what has already gone back to it as
+   * certificates — the figures to have in front of you before typing a
+   * quantity, and where the certificate's period comes from.
+   */
+  const summary = useMemo(() => {
+    if (!values.BWG_Code || !values.Material_Group) return null;
+    return bwgCertificationSummary({
+      bwgCode: values.BWG_Code,
+      materialGroup: values.Material_Group,
+      inwardBwg: data.inwardBwg,
+      bwgCharacterisation: data.bwgCharacterisation,
+      entryCategories: data.entryCategories,
+      diversionCertificates: data.diversionCertificates,
+    });
+  }, [values.BWG_Code, values.Material_Group, data]);
+
+  // The period a certificate covers is the span of this BWG's own collection
+  // records, so it is read off them rather than typed.
+  const periodFrom = summary?.firstDate || "";
+  const periodTo = summary?.lastDate || "";
+
   // Processing method is pre-filled from the purpose of this vendor's BWG dispatches.
   useEffect(() => {
     if (!source) return;
@@ -68,19 +89,16 @@ export default function DiversionCertificatesTab({ data, reload }) {
   const overRemaining = quantity > remaining + 0.005;
 
   const warning = useMemo(() => {
-    if (!values.BWG_Code || !values.Period_From || !values.Period_To || !quantity) return "";
+    if (!values.BWG_Code || !periodFrom || !periodTo || !quantity) return "";
     return overIssuedWarning({
       bwgCode: values.BWG_Code,
-      periodFrom: values.Period_From,
-      periodTo: values.Period_To,
+      periodFrom,
+      periodTo,
       quantity,
       diversionCertificates: data.diversionCertificates,
       inwardBwg: data.inwardBwg,
     });
-  }, [values, quantity, data.diversionCertificates, data.inwardBwg]);
-
-  const periodBackwards =
-    values.Period_From && values.Period_To && values.Period_To < values.Period_From;
+  }, [values.BWG_Code, periodFrom, periodTo, quantity, data.diversionCertificates, data.inwardBwg]);
 
   const nextNumber = nextDiversionNumber({
     certificateDate: values.Certificate_Date,
@@ -91,8 +109,7 @@ export default function DiversionCertificatesTab({ data, reload }) {
   const ready =
     values.BWG_Code && values.Material_Group && source &&
     quantity > 0 && !overRemaining &&
-    values.Processing_Method && values.Period_From && values.Period_To &&
-    !periodBackwards && values.Certificate_Date;
+    values.Processing_Method && periodFrom && periodTo && values.Certificate_Date;
 
   const issue = async (event) => {
     event.preventDefault();
@@ -101,7 +118,8 @@ export default function DiversionCertificatesTab({ data, reload }) {
     try {
       const bwg = data.bwgs.find((b) => b.BWG_Code === values.BWG_Code);
       const { number, doc, fileName } = await issueDiversionCertificate({
-        values,
+        // The period is not typed: it is the span of this BWG's collections.
+        values: { ...values, Period_From: periodFrom, Period_To: periodTo },
         bwg,
         vendorName: vendorName[source.Vendor_Code],
         signatory: {
@@ -158,7 +176,10 @@ export default function DiversionCertificatesTab({ data, reload }) {
             value={values.Vendor_Certificate_Id} onChange={set("Vendor_Certificate_Id")}
             options={eligible.map((c) => ({
               value: c.Certificate_Id,
-              label: `${c.Certificate_Number} · ${vendorName[c.Vendor_Code] || c.Vendor_Code} · ${date(c.Certificate_Date)} · ${kg(c.remaining)} left`,
+              label:
+                `${c.Certificate_Number} · ${vendorName[c.Vendor_Code] || c.Vendor_Code} · ` +
+                `${date(c.Certificate_Date)} · ${kg(c.remaining)} left` +
+                (c.fromBwgVendor ? "" : " · no BWG dispatch"),
             }))}
             placeholder={
               !values.Material_Group
@@ -190,26 +211,85 @@ export default function DiversionCertificatesTab({ data, reload }) {
           />
 
           <TextInput
-            label="Period Covered From" required type="date"
-            value={values.Period_From} onChange={set("Period_From")}
-          />
-
-          <TextInput
-            label="Period Covered To" required type="date"
-            error={periodBackwards ? "The end date cannot be before the start date" : ""}
-            value={values.Period_To} onChange={set("Period_To")}
-          />
-
-          <TextInput
             label="Certificate Date" required type="date" max={today()}
             value={values.Certificate_Date} onChange={set("Certificate_Date")}
           />
         </div>
 
+        {summary && (
+          <div style={{ marginTop: 16 }}>
+            <div className="stats">
+              <div className="stat stat--info">
+                <div className="stat__label">Collected from {values.BWG_Code} so far</div>
+                <div className="stat__value">{kg(summary.collected, 0)}</div>
+                <div className="stat__split">
+                  <span>
+                    {summary.entries} {summary.entries === 1 ? "entry" : "entries"}
+                    {periodFrom
+                      ? ` · ${date(periodFrom)} – ${date(periodTo)}`
+                      : " · no collection recorded yet"}
+                  </span>
+                </div>
+              </div>
+
+              <div className="stat">
+                <div className="stat__label">{values.Material_Group} characterised</div>
+                <div className="stat__value">{kg(summary.group, 0)}</div>
+                <div className="stat__split">
+                  <span>
+                    {summary.groupWholeDay > 0
+                      ? `${kg(summary.groupWholeDay)} more was characterised for all BWGs together`
+                      : "From characterisations recorded for this BWG"}
+                  </span>
+                </div>
+              </div>
+
+              <div className="stat">
+                <div className="stat__label">Already certified to it</div>
+                <div className="stat__value">{kg(summary.issued, 0)}</div>
+                <div className="stat__split">
+                  <span>
+                    {summary.group > 0
+                      ? `${kg(summary.left)} of the characterised ${values.Material_Group} left`
+                      : "Diversion certificates issued for this group"}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <p className="u-small u-muted" style={{ marginTop: 8 }}>
+              The certificate covers{" "}
+              {periodFrom ? `${date(periodFrom)} – ${date(periodTo)}` : "no period yet"} — the
+              span of this BWG's collection records.
+            </p>
+          </div>
+        )}
+
+        {values.BWG_Code && summary && !periodFrom && (
+          <Banner tone="warn">
+            Nothing has been collected from {values.BWG_Code} yet, so there is no period for a
+            certificate to cover. Record its collection first.
+          </Banner>
+        )}
+
         {values.Material_Group && eligible.length === 0 && (
           <Banner tone="warn">
             No quantity left on any {values.Material_Group} certificate – choose another
             material group, or record a certificate from the vendor first.
+          </Banner>
+        )}
+
+        {/*
+          Issuing against a vendor who was never sent BWG waste is allowed —
+          the certificate is a real document — but it is worth knowing, because
+          it usually means the dispatch has not been recorded yet.
+        */}
+        {source && !source.fromBwgVendor && (
+          <Banner tone="warn">
+            No BWG waste has been dispatched to{" "}
+            {vendorName[source.Vendor_Code] || source.Vendor_Code} yet, so nothing links this
+            certificate to {values.BWG_Code || "this BWG"}. You can still issue against it —
+            record the dispatch on the Dispatch screen to keep the trail complete.
           </Banner>
         )}
 

@@ -233,12 +233,18 @@ export function certificatesWithRemaining(certificates, diversionCertificates) {
 }
 
 /**
- * Section 15.2 — vendor certificates a BWG's diversion certificate may draw on:
- * the right material group, from a vendor that BWG waste was dispatched to, and
- * with quantity left.
+ * Section 15.2 — vendor certificates a BWG's diversion certificate may draw
+ * on: the right material group, with quantity left.
+ *
+ * A certificate from a vendor that BWG waste has actually been dispatched to
+ * is the ordinary case, and `fromBwgVendor` marks it; those sort first. One
+ * from a vendor with no BWG dispatch is still offered, because a certificate
+ * with quantity left is a real document and the dispatch may simply not have
+ * been recorded yet — the screen says which it is and warns before issuing
+ * rather than hiding the certificate and leaving the person to guess why.
  */
 export function eligibleCertificates({
-  materialGroup, certificates, diversionCertificates, dispatch,
+  materialGroup, certificates, diversionCertificates, dispatch = [],
 }) {
   const bwgVendors = new Set(
     dispatch
@@ -248,9 +254,13 @@ export function eligibleCertificates({
 
   return certificatesWithRemaining(certificates, diversionCertificates)
     .filter((c) => c.Material_Group === materialGroup)
-    .filter((c) => bwgVendors.has(c.Vendor_Code))
     .filter((c) => c.remaining > 0)
-    .sort((a, b) => String(a.Certificate_Date).localeCompare(String(b.Certificate_Date)));
+    .map((c) => ({ ...c, fromBwgVendor: bwgVendors.has(c.Vendor_Code) }))
+    .sort(
+      (a, b) =>
+        Number(b.fromBwgVendor) - Number(a.fromBwgVendor) ||
+        String(a.Certificate_Date).localeCompare(String(b.Certificate_Date))
+    );
 }
 
 /** The purpose most used when dispatching BWG waste to a vendor. */
@@ -317,4 +327,76 @@ export function nextDiversionNumber({ certificateDate, existing, prefix = "CHN/D
   }
 
   return `${head}${String(highest + 1).padStart(4, "0")}`;
+}
+
+/** The BWG column of a characterisation that covers a whole day at once. */
+const WHOLE_DAY = "ALL";
+
+/**
+ * What one BWG has given us, and what of it has already been certified back —
+ * the figures to have in front of you before typing a quantity (section 15.2).
+ *
+ * Collection is recorded per BWG per day as one weight, and the material
+ * groups inside that weight come from BWG characterisation. A characterisation
+ * recorded for this BWG can be read as this BWG's; one recorded for "All BWGs"
+ * covers the day as a whole and says nothing about which BWG a kilo of paper
+ * came from, so it is reported separately rather than divided up — dividing it
+ * would be inventing the answer.
+ *
+ * `firstDate` and `lastDate` are the first and last day this BWG was collected
+ * from. They are what a certificate's period covers, which is why the form no
+ * longer asks for it: the dates are already in the collection records, and
+ * typing them again is a chance to get them wrong.
+ */
+export function bwgCertificationSummary({
+  bwgCode, materialGroup, inwardBwg = [], bwgCharacterisation = [],
+  entryCategories = [], diversionCertificates = [],
+}) {
+  const mine = inwardBwg.filter((r) => live(r) && r.BWG_Code === bwgCode);
+  const collected = mine.reduce((sum, r) => sum + num(r.Waste_Collected_Kg), 0);
+
+  const dates = mine
+    .map((r) => String(r.Collection_Date || ""))
+    .filter(Boolean)
+    .sort();
+
+  const own = new Set();
+  const shared = new Set();
+  for (const row of bwgCharacterisation) {
+    if (!live(row)) continue;
+    const id = String(row.Characterisation_Id);
+    if (row.Vendor_Code === bwgCode) own.add(id);
+    else if (row.Vendor_Code === WHOLE_DAY) shared.add(id);
+  }
+
+  let group = 0;
+  let groupWholeDay = 0;
+  for (const line of entryCategories) {
+    if (line.Source_Type !== "BWG" || line.Material_Group !== materialGroup) continue;
+    const ref = String(line.Entry_Ref_Id);
+    if (own.has(ref)) group += num(line.Quantity_Kg);
+    else if (shared.has(ref)) groupWholeDay += num(line.Quantity_Kg);
+  }
+
+  const issued = diversionCertificates
+    .filter(
+      (d) =>
+        d.BWG_Code === bwgCode &&
+        d.Material_Group === materialGroup &&
+        String(d.Status || "Active").toLowerCase() !== "cancelled"
+    )
+    .reduce((sum, d) => sum + num(d.Quantity_Kg), 0);
+
+  const round = (n) => Number(n.toFixed(2));
+
+  return {
+    entries: mine.length,
+    collected: round(collected),
+    firstDate: dates[0] || "",
+    lastDate: dates[dates.length - 1] || "",
+    group: round(group),
+    groupWholeDay: round(groupWholeDay),
+    issued: round(issued),
+    left: round(Math.max(0, group - issued)),
+  };
 }

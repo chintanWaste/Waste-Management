@@ -8,7 +8,7 @@ import { today } from "../../utils/format";
  * The fields every dispatch tab shares (section 14.1).
  * No rate or amount is entered — that is tracked outside the application.
  */
-export default function DispatchHeaderFields({ values, onChange, vendors, showArea = false }) {
+export default function DispatchHeaderFields({ values, onChange, vendors }) {
   const { list } = useSettings();
   const set = (key) => (e) => onChange({ ...values, [key]: e.target.value });
 
@@ -22,13 +22,6 @@ export default function DispatchHeaderFields({ values, onChange, vendors, showAr
         />
         <span className="field__hint">Cannot be in the future</span>
       </div>
-
-      {showArea && (
-        <SelectInput
-          label="Area" required value={values.Area}
-          onChange={set("Area")} options={list(SETTING.areas)}
-        />
-      )}
 
       <SelectInput
         label="Vendor" required value={values.Vendor_Code} onChange={set("Vendor_Code")}

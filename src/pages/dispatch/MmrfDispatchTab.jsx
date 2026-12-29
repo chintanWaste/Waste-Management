@@ -13,7 +13,7 @@ import DispatchHeaderFields from "./DispatchHeaderFields";
 import DispatchList from "./DispatchList";
 
 const EMPTY = {
-  Dispatch_Date: today(), Area: "", Vendor_Code: "", Purpose: "", Financials: "",
+  Dispatch_Date: today(), Vendor_Code: "", Purpose: "", Financials: "",
 };
 
 /**
@@ -22,6 +22,13 @@ const EMPTY = {
  * Totals only, one dispatch entry per centre. A row can be dispatched on its
  * own, or several rows filled and dispatched together. MMRF dispatches are not
  * tracked on the Certificates page.
+ *
+ * Every active centre is listed, whatever area it is in. The screen used to
+ * ask for an area first and show only that area's centres, which meant
+ * choosing one before there was anything to look at, and a second pass for a
+ * vendor collecting from two areas on the same day. The area is a property of
+ * the centre, not a decision about the dispatch, so it is shown beside each
+ * row and written onto the entry from the centre itself.
  */
 export default function MmrfDispatchTab({ data, reload, loading, error }) {
   const { user } = useAuth();
@@ -32,7 +39,7 @@ export default function MmrfDispatchTab({ data, reload, loading, error }) {
   const [saving, setSaving] = useState(false);
 
   const centres = useMemo(() => {
-    const list = active(data.mmrfs).filter((m) => !values.Area || m.Area === values.Area);
+    const list = active(data.mmrfs);
     return list.map((m) => ({
       code: m.MMRF_Code,
       name: m.MMRF_Name,
@@ -44,7 +51,7 @@ export default function MmrfDispatchTab({ data, reload, loading, error }) {
         dispatch: data.dispatch,
       }),
     }));
-  }, [data.mmrfs, data.inwardMmrf, data.dispatch, values.Area, values.Dispatch_Date]);
+  }, [data.mmrfs, data.inwardMmrf, data.dispatch, values.Dispatch_Date]);
 
   const rows = centres.map((c) => ({ ...c, quantityKg: Number(amounts[c.code]) || 0 }));
   const filled = rows.filter((r) => r.quantityKg > 0);
@@ -52,8 +59,7 @@ export default function MmrfDispatchTab({ data, reload, loading, error }) {
   const total = filled.reduce((sum, r) => sum + r.quantityKg, 0);
 
   const headerReady =
-    values.Dispatch_Date && values.Area && values.Vendor_Code &&
-    values.Purpose && values.Financials;
+    values.Dispatch_Date && values.Vendor_Code && values.Purpose && values.Financials;
 
   const dispatchRows = async (chosen) => {
     setSaving(true);
@@ -78,17 +84,14 @@ export default function MmrfDispatchTab({ data, reload, loading, error }) {
         title="Dispatch MMRF Stock"
         subtitle="Recorded as totals per centre — MMRF waste has no categories and is not tracked for certificates"
       >
-        <DispatchHeaderFields values={values} onChange={setValues} vendors={data.vendors} showArea />
+        <DispatchHeaderFields values={values} onChange={setValues} vendors={data.vendors} />
 
-        {!values.Area ? (
-          <EmptyState title="Choose an Area" text="The active centres of that area will be listed here." />
-        ) : centres.length === 0 ? (
+        {centres.length === 0 ? (
           <EmptyState
             title="No Active Centres"
             text={
-              `No MMRF / RRR Centre is active in ${values.Area}, so none can be ` +
-              "dispatched from. Add one under Onboarding > MMRF / RRR Centres, or " +
-              "choose another area."
+              "No MMRF / RRR Centre is active, so there is nothing to dispatch from. " +
+              "Add one under Onboarding > MMRF / RRR Centres."
             }
           />
         ) : (
@@ -99,6 +102,8 @@ export default function MmrfDispatchTab({ data, reload, loading, error }) {
                 <thead>
                   <tr>
                     <th>MMRF name</th>
+                    {/* Shown rather than chosen, now that the area is not asked for. */}
+                    <th>Area</th>
                     <th className="u-right">Available (kg)</th>
                     <th style={{ width: 170 }}>Quantity to dispatch (kg)</th>
                     <th style={{ width: 120 }} />
@@ -112,6 +117,7 @@ export default function MmrfDispatchTab({ data, reload, loading, error }) {
                         <td>
                           <span className="table__code">{r.code}</span> {r.name}
                         </td>
+                        <td className="u-small u-muted">{r.area || "—"}</td>
                         <td className="u-right u-mono">{num(r.available, 2)}</td>
                         <td>
                           <input
@@ -150,7 +156,7 @@ export default function MmrfDispatchTab({ data, reload, loading, error }) {
           </Banner>
         )}
 
-        {values.Area && centres.length > 0 && (
+        {centres.length > 0 && (
           <div className="formactions">
             <span className="u-grow u-small u-muted">
               {filled.length} row{filled.length === 1 ? "" : "s"} filled · total {kg(total)}

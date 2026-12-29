@@ -158,7 +158,10 @@ export async function createMmrfDispatch({ values, rows, user }) {
       Dispatch_Date: values.Dispatch_Date,
       Source_Type: "MMRF",
       Source_Ref: row.code,
-      Area: values.Area || "",
+      // The centre's own area, not a choice made on the form: the screen
+      // lists every active centre, so the area is a property of the row being
+      // dispatched. A Supervisor's area filter reads this column.
+      Area: row.area || values.Area || "",
       Vendor_Code: values.Vendor_Code,
       Purpose: values.Purpose,
       Financials: values.Financials,

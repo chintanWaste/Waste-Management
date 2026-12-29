@@ -2,6 +2,11 @@ import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { num } from "../../utils/format";
 
+/** Two weights that agree to within half a gram are the same weight. */
+const TOLERANCE = 0.005;
+
+const round = (n) => Number(n.toFixed(2));
+
 /**
  * Available stock to dispatch, as stream > material group > category.
  *
@@ -11,9 +16,28 @@ import { num } from "../../utils/format";
  * number someone dispatching paper is actually working from — and it is the
  * shape the stock screen already uses, so the two read alike.
  *
- * Everything starts open: this is a form to type into, not a report to
- * explore, and a stream that has to be opened before a figure can be entered
- * is a click in the way. Closing one is for tidying a long list.
+ * A quantity can be entered at any level. What is dispatched is always a list
+ * of categories, so a figure typed on a stream or a group is shared down to
+ * the categories under it, filling each to its available weight in turn until
+ * the figure is used up — and the categories show what they were filled with,
+ * so what will actually be dispatched is on screen rather than implied. Fill
+ * a level to everything it has and the categories under it are at their own
+ * maximum too; there is nothing left for them to take.
+ *
+ * The figure on a parent row is therefore never a second record of the same
+ * kilos — it is the sum of its categories, which is why typing into a
+ * category changes it straight away.
+ *
+ * It opens as an accordion: every stream closed, one open at a time, and
+ * within it one group at a time. A dispatch is nearly always of one thing, so
+ * the whole break-up laid out at once is a long list to scroll past to reach
+ * the one line being typed into. Closed, a stream still carries its own total
+ * and its own input, so dispatching all of a stream needs no opening at all.
+ *
+ * Opening a second stream closes the first rather than adding to the list,
+ * which is what keeps the screen the same height however much stock there is.
+ * Nothing typed is lost by closing a level — the figures live in `amounts`,
+ * not in the rows.
  *
  * While a search is running every match is shown open regardless, because a
  * row hidden inside a collapsed group would look like no match at all.
@@ -26,17 +50,27 @@ import { num } from "../../utils/format";
  * only BWG shows that level.
  */
 export default function DispatchStockPicker({
-  rows, amounts, onChange, searching, showCategories = true,
+  rows, amounts, onChange, onChangeMany, searching, showCategories = true,
 }) {
-  const [closedStreams, setClosedStreams] = useState(() => new Set());
-  const [closedGroups, setClosedGroups] = useState(() => new Set());
+  const [openStream, setOpenStream] = useState(null);
+  const [openGroup, setOpenGroup] = useState(null);
 
-  const toggle = (set, key, update) => {
-    const next = new Set(set);
-    if (next.has(key)) next.delete(key);
-    else next.add(key);
-    update(next);
+  /*
+   * What is being typed into a parent box right now. The box otherwise shows
+   * the sum of its categories, and a sum that corrects itself mid-keystroke —
+   * 2 of an available 20 becoming 20 on the way to 25 — fights the person
+   * typing. The draft is theirs until they leave the box.
+   */
+  const [draft, setDraft] = useState(null);
+
+  /* Opening a stream closes whatever group was open inside the last one. */
+  const toggleStream = (name) => {
+    setOpenStream((prev) => (prev === name ? null : name));
+    setOpenGroup(null);
   };
+
+  const toggleGroup = (key) =>
+    setOpenGroup((prev) => (prev === key ? null : key));
 
   /** The rows nested under their stream and group, with each level's totals. */
   const streams = useMemo(() => {
@@ -59,9 +93,71 @@ export default function DispatchStockPicker({
     return out;
   }, [rows]);
 
-  /** What has been typed so far, per group and per stream. */
+  /** What has been entered against a set of categories. */
   const entered = (items) =>
-    items.reduce((sum, r) => sum + (Number(amounts[r.categoryId]) || 0), 0);
+    round(items.reduce((sum, r) => sum + (Number(amounts[r.categoryId]) || 0), 0));
+
+  /**
+   * A figure typed on a parent row, shared down over its categories: each
+   * takes as much as it has, in the order they are listed, until the figure
+   * runs out.
+   *
+   * More than the level holds is not quietly trimmed to what it holds. The
+   * excess stays, on the last category, so it is a figure someone can see and
+   * the screen can refuse: a box that silently answers 20 to a typed 200000
+   * leaves the person believing they asked for something they did not get.
+   * The over-draw it causes is the same one a category typed into directly
+   * causes, and is caught the same way.
+   */
+  const spread = (items, target) => {
+    let left = Math.max(0, Number(target) || 0);
+    const next = {};
+    items.forEach((item, i) => {
+      const last = i === items.length - 1;
+      const take = last ? left : Math.min(item.available, left);
+      next[item.categoryId] = take > TOLERANCE ? String(round(take)) : "";
+      left = round(left - take);
+    });
+    onChangeMany(next);
+  };
+
+  /** The value a parent box shows: what is being typed, else its own sum. */
+  const parentValue = (key, items) => {
+    if (draft?.key === key) return draft.text;
+    const sum = entered(items);
+    return sum > TOLERANCE ? String(sum) : "";
+  };
+
+  const parentInput = (key, items, available) => {
+    const sum = entered(items);
+    const over = sum > available + TOLERANCE;
+    const full = !over && available > 0 && sum >= available - TOLERANCE;
+    return (
+      <>
+        <input
+          type="number" min="0" max={available} step="0.01"
+          className={`input ${over ? "input--error" : ""}`}
+          style={{ textAlign: "right" }} placeholder="0"
+          title={
+            full
+              ? "Everything available here is already taken"
+              : "Enter a total for this level — it is shared over the categories under it"
+          }
+          value={parentValue(key, items)}
+          onChange={(e) => {
+            setDraft({ key, text: e.target.value });
+            spread(items, e.target.value);
+          }}
+          onBlur={() => setDraft(null)}
+        />
+        {over && (
+          <div className="field__error">
+            Only {num(available, 2)} kg available
+          </div>
+        )}
+      </>
+    );
+  };
 
   const figure = (value) => (value ? num(value, 2) : "—");
 
@@ -81,11 +177,8 @@ export default function DispatchStockPicker({
         </thead>
         <tbody>
           {streams.map((stream) => {
-            const streamOpen = searching || !closedStreams.has(stream.name);
-            const streamEntered = stream.groups.reduce(
-              (sum, g) => sum + entered(g.items),
-              0
-            );
+            const streamOpen = searching || openStream === stream.name;
+            const streamItems = stream.groups.flatMap((g) => g.items);
 
             return [
               <tr key={stream.name} className="stockrow stockrow--stream">
@@ -93,7 +186,7 @@ export default function DispatchStockPicker({
                   <button
                     type="button"
                     className="stocktoggle"
-                    onClick={() => toggle(closedStreams, stream.name, setClosedStreams)}
+                    onClick={() => toggleStream(stream.name)}
                     aria-expanded={streamOpen}
                   >
                     {streamOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
@@ -101,13 +194,12 @@ export default function DispatchStockPicker({
                   </button>
                 </td>
                 <td className="u-right u-mono"><b>{figure(stream.available)}</b></td>
-                <td className="u-right u-mono">{figure(streamEntered)}</td>
+                <td>{parentInput(stream.name, streamItems, stream.available)}</td>
               </tr>,
 
               ...(streamOpen
                 ? stream.groups.flatMap((group) => {
                     const key = `${stream.name}/${group.name}`;
-                    const groupEntered = entered(group.items);
 
                     /*
                      * A group that is the whole story — the only line under it
@@ -117,11 +209,10 @@ export default function DispatchStockPicker({
                      */
                     const onlyLine =
                       !showCategories && group.items.length === 1 ? group.items[0] : null;
-                    const groupOpen =
-                      !onlyLine && (searching || !closedGroups.has(key));
+                    const groupOpen = !onlyLine && (searching || openGroup === key);
                     const over =
                       onlyLine &&
-                      (Number(amounts[onlyLine.categoryId]) || 0) > onlyLine.available + 0.005;
+                      (Number(amounts[onlyLine.categoryId]) || 0) > onlyLine.available + TOLERANCE;
 
                     return [
                       <tr key={key} className="stockrow stockrow--group">
@@ -139,7 +230,7 @@ export default function DispatchStockPicker({
                             <button
                               type="button"
                               className="stocktoggle stocktoggle--indent"
-                              onClick={() => toggle(closedGroups, key, setClosedGroups)}
+                              onClick={() => toggleGroup(key)}
                               aria-expanded={groupOpen}
                             >
                               {groupOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
@@ -160,16 +251,21 @@ export default function DispatchStockPicker({
                               value={amounts[onlyLine.categoryId] ?? ""}
                               onChange={(e) => onChange(onlyLine.categoryId, e.target.value)}
                             />
+                            {over && (
+                              <div className="field__error">
+                                Only {num(onlyLine.available, 2)} kg available
+                              </div>
+                            )}
                           </td>
                         ) : (
-                          <td className="u-right u-mono">{figure(groupEntered)}</td>
+                          <td>{parentInput(key, group.items, group.available)}</td>
                         )}
                       </tr>,
 
                       ...(groupOpen
                         ? group.items.map((r) => {
                             const value = Number(amounts[r.categoryId]) || 0;
-                            const over = value > r.available + 0.005;
+                            const itemOver = value > r.available + TOLERANCE;
                             return (
                               <tr key={r.categoryId} className="stockrow stockrow--item">
                                 <td className="stockitem">
@@ -187,11 +283,16 @@ export default function DispatchStockPicker({
                                 <td>
                                   <input
                                     type="number" min="0" max={r.available} step="0.01"
-                                    className={`input ${over ? "input--error" : ""}`}
+                                    className={`input ${itemOver ? "input--error" : ""}`}
                                     style={{ textAlign: "right" }} placeholder="0"
                                     value={amounts[r.categoryId] ?? ""}
                                     onChange={(e) => onChange(r.categoryId, e.target.value)}
                                   />
+                                  {itemOver && (
+                                    <div className="field__error">
+                                      Only {num(r.available, 2)} kg available
+                                    </div>
+                                  )}
                                 </td>
                               </tr>
                             );

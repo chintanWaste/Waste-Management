@@ -106,8 +106,14 @@ export default function CategoryDispatchTab({ sourceType, label, data, reload, l
 
         <div className="formsection">
           <div className="u-row-between u-wrap" style={{ marginBottom: 12 }}>
-            <div className="formsection__title" style={{ margin: 0, border: "none", padding: 0 }}>
-              Available stock on {values.Dispatch_Date}
+            <div>
+              <div className="formsection__title" style={{ margin: 0, border: "none", padding: 0 }}>
+                Available stock on {values.Dispatch_Date}
+              </div>
+              <span className="u-small u-muted">
+                Enter a quantity at any level — a figure on a stream or a group is shared
+                over the {sourceType === "BWG" ? "categories" : "groups"} under it.
+              </span>
             </div>
             <SearchBox value={query} onChange={setQuery} placeholder="Find a category…" />
           </div>
@@ -128,6 +134,9 @@ export default function CategoryDispatchTab({ sourceType, label, data, reload, l
               onChange={(categoryId, value) =>
                 setAmounts((a) => ({ ...a, [categoryId]: value }))
               }
+              // A figure entered on a stream or a group lands on several
+              // categories at once.
+              onChangeMany={(patch) => setAmounts((a) => ({ ...a, ...patch }))}
             />
           )}
         </div>

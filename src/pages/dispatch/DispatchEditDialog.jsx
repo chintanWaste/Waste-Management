@@ -95,14 +95,12 @@ export default function DispatchEditDialog({ open, row, lines, data, onSaved, on
     : kept.reduce((sum, l) => sum + l.quantityKg, 0);
 
   const headerReady =
-    values.Dispatch_Date && values.Vendor_Code && values.Purpose && values.Financials &&
-    (!isMmrf || values.Area);
+    values.Dispatch_Date && values.Vendor_Code && values.Purpose && values.Financials;
 
   const mmrfOver = isMmrf && newTotal > mmrfAvailable + 0.005;
 
   const changed =
     values.Dispatch_Date !== (row?.Dispatch_Date || "") ||
-    values.Area !== (row?.Area || "") ||
     values.Vendor_Code !== (row?.Vendor_Code || "") ||
     values.Purpose !== (row?.Purpose || "") ||
     values.Financials !== (row?.Financials || "") ||
@@ -163,13 +161,11 @@ export default function DispatchEditDialog({ open, row, lines, data, onSaved, on
           <span className="field__hint">Cannot be in the future</span>
         </div>
 
-        {isMmrf && (
-          <SelectInput
-            label="Area" required value={values.Area}
-            onChange={set("Area")} options={list(SETTING.areas)}
-          />
-        )}
-
+        {/*
+          * No area field: an MMRF dispatch takes its area from the centre it
+          * came out of, the same way the tab behind this dialog records it.
+          * The value already on the entry travels with the patch untouched.
+          */}
         <SelectInput
           label="Vendor" required value={values.Vendor_Code} onChange={set("Vendor_Code")}
           options={active(data.vendors).map((v) => ({

@@ -4,7 +4,7 @@ import ExportMenu from "../../components/common/ExportMenu";
 import PageHeader from "../../components/common/PageHeader";
 import Tabs from "../../components/common/Tabs";
 import { Banner, ErrorState, SkeletonRows } from "../../components/common/States";
-import { SOURCE_TYPE_LABEL } from "../../config/appConfig";
+import { SOURCE_TYPE_LABEL, SOURCE_TYPES } from "../../config/appConfig";
 import { useAuth } from "../../context/AuthContext";
 import { useSheets } from "../../hooks/useSheets";
 import useStickyTab from "../../hooks/useStickyTab";
@@ -51,7 +51,7 @@ export default function StockPage() {
     "mmrfs",
   ]);
 
-  const sources = ["BWG", "RRR", "MMRF", "SPECIAL"].filter((s) => canUseSource(s));
+  const sources = SOURCE_TYPES.filter((s) => canUseSource(s));
   const [activeSource, setActiveSource] = useStickyTab("stock", sources, sources[0] || "BWG");
   const [from, setFrom] = useState(startOfMonth());
   const [to, setTo] = useState(toInputDate(new Date()));

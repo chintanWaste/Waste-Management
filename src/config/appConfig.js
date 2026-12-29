@@ -86,6 +86,18 @@ export const SOURCE_TYPE_LABEL = {
   SPECIAL: "Special collection",
 };
 
+/**
+ * The order source types are shown in, everywhere they are shown.
+ *
+ * Inward, Stock and Dispatch each used to keep their own list, and the three
+ * had drifted into three different orders — BWG was first on Stock, last on
+ * Dispatch and third on Inward. Moving between the pages meant finding the
+ * same tab in a new place each time. They all read this now, so the order is
+ * decided once: the specification's own, which is also the order of the
+ * Source_Type list in the Sheet.
+ */
+export const SOURCE_TYPES = Object.keys(SOURCE_TYPE_LABEL);
+
 /** Settings keys the application reads, so a typo is caught in one place. */
 export const SETTING = {
   areas: "areas",

@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { SOURCE_TYPES } from "../../config/appConfig";
 import PageHeader from "../../components/common/PageHeader";
 import Tabs from "../../components/common/Tabs";
 import { Banner } from "../../components/common/States";
@@ -26,6 +27,11 @@ import { MMRF_SOURCE, RRR_SOURCE, SPECIAL_SOURCE } from "./inwardSources";
  * stop at the material group, which is as far as sorting goes at the gate.
  *
  * A Supervisor sees only the tabs of their assigned source types.
+ *
+ * The sources run in SOURCE_TYPES order, the same order they run in on Stock
+ * and Dispatch, so a tab does not move when someone changes page. Sorting on
+ * it rather than trusting the order written below keeps the three pages
+ * together even if a tab is added here later.
  */
 const ALL_TABS = [
   { key: "mmrf", label: "MMRF", source: "MMRF", Component: MmrfInwardTab },
@@ -45,7 +51,10 @@ const ALL_TABS = [
     key: "specialCategories", label: "Special Categorisation", source: "SPECIAL",
     Component: () => <GroupCategorisationTab source={SPECIAL_SOURCE} />,
   },
-];
+]
+  // A stable sort, so each source keeps its entry tab before its
+  // categorisation tab.
+  .sort((a, b) => SOURCE_TYPES.indexOf(a.source) - SOURCE_TYPES.indexOf(b.source));
 
 export default function InwardPage() {
   const { canUseSource } = useAuth();

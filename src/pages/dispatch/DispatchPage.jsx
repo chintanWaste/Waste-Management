@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import PageHeader from "../../components/common/PageHeader";
 import Tabs from "../../components/common/Tabs";
 import { Banner } from "../../components/common/States";
-import { SOURCE_TYPE_LABEL } from "../../config/appConfig";
+import { SOURCE_TYPE_LABEL, SOURCE_TYPES } from "../../config/appConfig";
 import { useAuth } from "../../context/AuthContext";
 import { useSheets } from "../../hooks/useSheets";
 import useStickyTab from "../../hooks/useStickyTab";
@@ -18,8 +18,6 @@ import CategoryDispatchTab from "./CategoryDispatchTab";
  * date — so it is dispatched by material group like the rest, and a dispatch
  * is no longer tied to one centre.
  */
-const SOURCES = ["MMRF", "SPECIAL", "RRR", "BWG"];
-
 export default function DispatchPage() {
   const { canUseSource, isAdmin, user } = useAuth();
 
@@ -28,7 +26,7 @@ export default function DispatchPage() {
     "entryCategories", "dispatch", "dispatchLines",
   ]);
 
-  const sources = useMemo(() => SOURCES.filter((s) => canUseSource(s)), [canUseSource]);
+  const sources = useMemo(() => SOURCE_TYPES.filter((s) => canUseSource(s)), [canUseSource]);
 
   const [current, setActiveSource] = useStickyTab("dispatch", sources, sources[0] || "MMRF");
 

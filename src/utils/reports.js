@@ -13,7 +13,7 @@
 import { num } from "./format";
 import { inPeriod } from "./period";
 import {
-  categoryStock, groupStock, mmrfStock,
+  categoryStock, groupStock, mmrfDispatchTotals, mmrfStock,
 } from "./stock";
 import {
   certificateRows, certificatesWithRemaining, requirementsFromSettings,
@@ -94,6 +94,14 @@ export function mmrfReport({ data, range, area, mmrfCode }) {
     Dispatched_Kg: kg2(total),
   }));
 
+  /*
+   * Collection per centre, and nothing more. MMRF is dispatched by material
+   * group now, pooled across centres, so what left a particular centre is no
+   * longer something the sheet records — a Dispatched column here would read
+   * zero for every dispatch made since, and Closing would overstate by the
+   * same amount. What each centre collected is still its own figure, and the
+   * dispatched side of MMRF is in the stock report, by group.
+   */
   const stock = mmrfStock({
     inwardMmrf: data.inwardMmrf, dispatch: data.dispatch,
     from: range.from, to: range.to,
@@ -101,8 +109,7 @@ export function mmrfReport({ data, range, area, mmrfCode }) {
     .filter((s) => !mmrfCode || s.code === mmrfCode)
     .map((s) => ({
       Centre: `${s.code} — ${names[s.code] || ""}`,
-      Opening_Kg: kg2(s.opening), Collected_Kg: kg2(s.collected),
-      Dispatched_Kg: kg2(s.dispatched), Closing_Kg: kg2(s.closing),
+      Collected_Kg: kg2(s.collected),
     }));
 
   return {
@@ -112,7 +119,7 @@ export function mmrfReport({ data, range, area, mmrfCode }) {
       { name: "Daily trend", rows: daily },
       { name: "Dispatches by vendor", rows: byVendor },
       { name: "Dispatches by purpose", rows: byPurpose },
-      { name: "Stock", rows: stock },
+      { name: "Collected per centre", rows: stock },
     ],
   };
 }
@@ -373,19 +380,6 @@ export function areaReport({ data, range, area }) {
 /* ------------------------------------------------------ 16  Stock report */
 
 export function stockReport({ data, range, sourceType }) {
-  if (sourceType === "MMRF") {
-    const names = nameMap(data.mmrfs, "MMRF_Code", "MMRF_Name");
-    const rows = mmrfStock({
-      inwardMmrf: data.inwardMmrf, dispatch: data.dispatch,
-      from: range.from, to: range.to,
-    }).map((s) => ({
-      Level: "MMRF", Name: `${s.code} — ${names[s.code] || ""}`,
-      Opening_Kg: kg2(s.opening), Collected_Kg: kg2(s.collected),
-      Dispatched_Kg: kg2(s.dispatched), Closing_Kg: kg2(s.closing),
-    }));
-    return { title: "Stock report — MMRF / RRR Centres", sections: [{ name: "Stock", rows }] };
-  }
-
   const categories = categoryStock({
     sourceType,
     entryCategories: data.entryCategories,
@@ -414,6 +408,27 @@ export function stockReport({ data, range, sourceType }) {
           Dispatched_Kg: kg2(item.dispatched), Closing_Kg: kg2(item.closing),
         });
       }
+    }
+  }
+
+  /*
+   * MMRF kilos sent out before MMRF stock was categorised — a centre and a
+   * total, with no lines to take off any group. Carried as a line of its own
+   * so the report adds up the way the Stock screen does.
+   */
+  if (sourceType === "MMRF") {
+    const earlier = mmrfDispatchTotals({
+      dispatch: data.dispatch,
+      dispatchLines: data.dispatchLines,
+      from: range.from, to: range.to,
+    });
+    if (earlier.before || earlier.dispatched) {
+      rows.push({
+        Level: "Dispatched from centres", Name: "",
+        Opening_Kg: kg2(-earlier.before), Collected_Kg: kg2(0),
+        Dispatched_Kg: kg2(earlier.dispatched),
+        Closing_Kg: kg2(-(earlier.before + earlier.dispatched)),
+      });
     }
   }
 

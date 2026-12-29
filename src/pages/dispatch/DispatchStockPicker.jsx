@@ -42,6 +42,14 @@ const round = (n) => Number(n.toFixed(2));
  * While a search is running every match is shown open regardless, because a
  * row hidden inside a collapsed group would look like no match at all.
  *
+ * Purpose is asked for here rather than once at the top, because one load can
+ * leave for more than one reason — the dry waste to a recycler, the wet to a
+ * composter. Like a quantity it can be set at any level and is shared down to
+ * the categories under it; a parent whose categories disagree shows "Mixed"
+ * and setting it again makes them agree. On submit the lines are grouped by
+ * purpose and saved as one dispatch per purpose, so the purpose on a dispatch
+ * record still means what it always did.
+ *
  * `showCategories` is false for the sources that are only ever broken up as
  * far as the material group — MMRF, RRR on Wheels and Special collection.
  * Their stock is held under the group's own id, so a category line beneath it
@@ -50,7 +58,9 @@ const round = (n) => Number(n.toFixed(2));
  * only BWG shows that level.
  */
 export default function DispatchStockPicker({
-  rows, amounts, onChange, onChangeMany, searching, showCategories = true,
+  rows, amounts, onChange, onChangeMany,
+  purposes, purposeOptions, onPurpose, onPurposeMany,
+  searching, showCategories = true,
 }) {
   const [openStream, setOpenStream] = useState(null);
   const [openGroup, setOpenGroup] = useState(null);
@@ -96,6 +106,44 @@ export default function DispatchStockPicker({
   /** What has been entered against a set of categories. */
   const entered = (items) =>
     round(items.reduce((sum, r) => sum + (Number(amounts[r.categoryId]) || 0), 0));
+
+  /**
+   * The purpose a set of categories agrees on, or null where they differ.
+   * Blanks are ignored: a group half filled in is still heading one way.
+   */
+  const commonPurpose = (items) => {
+    const set = new Set(items.map((r) => purposes[r.categoryId] || "").filter(Boolean));
+    if (set.size === 0) return "";
+    if (set.size === 1) return [...set][0];
+    return null;
+  };
+
+  /** A purpose chosen on any row applies to every category under it. */
+  const purposeSelect = (items) => {
+    const common = commonPurpose(items);
+    const mixed = common === null;
+    return (
+      <select
+        className="select"
+        value={mixed ? "" : common}
+        title={
+          mixed
+            ? "These categories are going out for different reasons — choosing one here sets them all"
+            : "Why this waste is leaving"
+        }
+        onChange={(e) => {
+          const value = e.target.value;
+          if (items.length === 1) onPurpose(items[0].categoryId, value);
+          else onPurposeMany(Object.fromEntries(items.map((r) => [r.categoryId, value])));
+        }}
+      >
+        <option value="">{mixed ? "Mixed…" : "Select…"}</option>
+        {purposeOptions.map((opt) => (
+          <option key={opt} value={opt}>{opt}</option>
+        ))}
+      </select>
+    );
+  };
 
   /**
    * A figure typed on a parent row, shared down over its categories: each
@@ -172,6 +220,7 @@ export default function DispatchStockPicker({
                 : "Stream · material group"}
             </th>
             <th className="u-right">Available (kg)</th>
+            <th style={{ width: 170 }}>Purpose</th>
             <th style={{ width: 170 }}>Quantity to dispatch (kg)</th>
           </tr>
         </thead>
@@ -194,6 +243,7 @@ export default function DispatchStockPicker({
                   </button>
                 </td>
                 <td className="u-right u-mono"><b>{figure(stream.available)}</b></td>
+                <td>{purposeSelect(streamItems)}</td>
                 <td>{parentInput(stream.name, streamItems, stream.available)}</td>
               </tr>,
 
@@ -242,6 +292,7 @@ export default function DispatchStockPicker({
                           )}
                         </td>
                         <td className="u-right u-mono"><b>{figure(group.available)}</b></td>
+                        <td>{purposeSelect(group.items)}</td>
                         {onlyLine ? (
                           <td>
                             <input
@@ -280,6 +331,7 @@ export default function DispatchStockPicker({
                                   )}
                                 </td>
                                 <td className="u-right u-mono">{num(r.available, 2)}</td>
+                                <td>{purposeSelect([r])}</td>
                                 <td>
                                   <input
                                     type="number" min="0" max={r.available} step="0.01"

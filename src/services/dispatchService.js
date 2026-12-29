@@ -14,6 +14,13 @@ import { availableOn, mmrfAvailableOn } from "../utils/stock";
 
 const PREFIX = { MMRF: "D-MMRF", RRR: "D-RRR", BWG: "D-BWG", SPECIAL: "D-SC" };
 
+/**
+ * What Source_Ref says for a source whose stock is not held one place at a
+ * time. BWG stock is pooled across collection vendors; MMRF stock is
+ * categorised per area and date, so a dispatch of it leaves no single centre.
+ */
+const POOLED = { BWG: "BWG pooled", MMRF: "MMRF pooled" };
+
 function requireWrite() {
   if (!isWriteConfigured()) {
     throw new Error(
@@ -45,13 +52,29 @@ function nextLineNumber(rows) {
 
 /**
  * Dispatch categorised stock (BWG, RRR on Wheels, Special collection).
- * `lines` is [{ categoryId, name, group, stream, certificate, quantityKg }].
+ * `lines` is [{ categoryId, name, group, stream, certificate, quantityKg,
+ * purpose }].
+ *
+ * Purpose is chosen per line on the screen, but a dispatch record holds one
+ * purpose for the whole load — that single column is what the dashboard's
+ * landfill-diversion figure, the reports and the diversion certificates all
+ * read. So the lines are grouped by purpose here and each group is saved as
+ * its own dispatch: send 20 kg of paper for recycling and 230 kg of organics
+ * for composting in one go and two dispatch records come back, each honest
+ * about where its waste went. Returns every code created.
  */
 export async function createCategoryDispatch({ sourceType, values, lines, user }) {
   requireWrite();
 
   const chosen = lines.filter((l) => Number(l.quantityKg) > 0);
   if (!chosen.length) throw new Error("Enter a quantity for at least one category.");
+
+  const missing = chosen.filter((l) => !l.purpose);
+  if (missing.length) {
+    throw new Error(
+      `Choose a purpose for ${missing.map((l) => l.name).join(", ")}.`
+    );
+  }
 
   const [dispatch, dispatchLines, entryCategories] = await Promise.all([
     readTab(DISPATCH.tab).catch(() => []),
@@ -78,104 +101,67 @@ export async function createCategoryDispatch({ sourceType, values, lines, user }
     }
   }
 
-  const code = nextDispatchCode(dispatch, sourceType);
   const totalKg = chosen.reduce((sum, l) => sum + Number(l.quantityKg), 0);
   const now = new Date().toISOString();
 
-  await appendRow(DISPATCH.tab, {
-    Dispatch_Code: code,
-    Dispatch_Date: values.Dispatch_Date,
-    Source_Type: sourceType,
-    Source_Ref: sourceType === "BWG" ? "BWG pooled" : "",
-    Area: values.Area || "",
-    Vendor_Code: values.Vendor_Code,
-    Purpose: values.Purpose,
-    Financials: values.Financials,
-    Total_Quantity_Kg: Number(totalKg.toFixed(2)),
-    Status: "Active",
-    Created_By: user?.id || "",
-    Created_On: now,
-    Updated_By: "", Updated_On: "", Approval_Status: "",
-  });
-
-  let counter = nextLineNumber(dispatchLines);
-  await appendRows(
-    DISPATCH_LINES.tab,
-    chosen.map((line) => ({
-      Line_Id: `DL${counter++}`,
-      Dispatch_Code: code,
-      Category_Id: line.categoryId,
-      Waste_Category: line.name,
-      Material_Group: line.group,
-      Waste_Stream: line.stream,
-      Quantity_Kg: Number(Number(line.quantityKg).toFixed(2)),
-      Certificate_Requirement: line.certificate,
-      Created_On: now,
-    }))
-  );
-
-  return { code, totalKg };
-}
-
-/**
- * Dispatch MMRF stock — totals only, one dispatch entry per centre.
- * MMRF dispatches are not tracked on the Certificates page (section 14.2).
- */
-export async function createMmrfDispatch({ values, rows, user }) {
-  requireWrite();
-
-  const chosen = rows.filter((r) => Number(r.quantityKg) > 0);
-  if (!chosen.length) throw new Error("Enter a quantity for at least one centre.");
-
-  const [dispatch, inwardMmrf] = await Promise.all([
-    readTab(DISPATCH.tab).catch(() => []),
-    readTab("Inward_MMRF").catch(() => []),
-  ]);
-
-  for (const row of chosen) {
-    const have = mmrfAvailableOn({
-      mmrfCode: row.code,
-      dispatchDate: values.Dispatch_Date,
-      inwardMmrf,
-      dispatch,
-    });
-    if (Number(row.quantityKg) > have + 0.005) {
-      throw new Error(
-        `Only ${have.toFixed(2)} kg is available at ${row.name} on ` +
-          `${values.Dispatch_Date}. Reduce the quantity.`
-      );
-    }
+  /* One group per purpose, in the order the purposes were first used. */
+  const byPurpose = new Map();
+  for (const line of chosen) {
+    if (!byPurpose.has(line.purpose)) byPurpose.set(line.purpose, []);
+    byPurpose.get(line.purpose).push(line);
   }
 
-  const now = new Date().toISOString();
-  const created = [];
+  /*
+   * Codes are drawn one at a time from a pool that grows as each is taken, so
+   * a second group cannot be handed the first group's number.
+   */
   let pool = dispatch;
+  let counter = nextLineNumber(dispatchLines);
+  const codes = [];
 
-  for (const row of chosen) {
-    const code = nextDispatchCode(pool, "MMRF");
+  for (const [purpose, group] of byPurpose) {
+    const code = nextDispatchCode(pool, sourceType);
+    const groupKg = group.reduce((sum, l) => sum + Number(l.quantityKg), 0);
+
     await appendRow(DISPATCH.tab, {
       Dispatch_Code: code,
       Dispatch_Date: values.Dispatch_Date,
-      Source_Type: "MMRF",
-      Source_Ref: row.code,
-      // The centre's own area, not a choice made on the form: the screen
-      // lists every active centre, so the area is a property of the row being
-      // dispatched. A Supervisor's area filter reads this column.
-      Area: row.area || values.Area || "",
+      Source_Type: sourceType,
+      // Pooled sources name the pool rather than one source of it. MMRF is
+      // one of them now: its break-up belongs to an area's whole day, so a
+      // dispatch of 200 kg of Dry cannot be said to have left one centre.
+      Source_Ref: POOLED[sourceType] || "",
+      Area: values.Area || "",
       Vendor_Code: values.Vendor_Code,
-      Purpose: values.Purpose,
+      Purpose: purpose,
       Financials: values.Financials,
-      Total_Quantity_Kg: Number(Number(row.quantityKg).toFixed(2)),
+      Total_Quantity_Kg: Number(groupKg.toFixed(2)),
       Status: "Active",
       Created_By: user?.id || "",
       Created_On: now,
       Updated_By: "", Updated_On: "", Approval_Status: "",
     });
+
+    await appendRows(
+      DISPATCH_LINES.tab,
+      group.map((line) => ({
+        Line_Id: `DL${counter++}`,
+        Dispatch_Code: code,
+        Category_Id: line.categoryId,
+        Waste_Category: line.name,
+        Material_Group: line.group,
+        Waste_Stream: line.stream,
+        Quantity_Kg: Number(Number(line.quantityKg).toFixed(2)),
+        Certificate_Requirement: line.certificate,
+        Created_On: now,
+      }))
+    );
+
     pool = [...pool, { Dispatch_Code: code }];
-    created.push(code);
+    codes.push(code);
   }
 
-  return created;
+  return { codes, totalKg };
 }
 
 /* ========================================================================== */
@@ -223,19 +209,28 @@ async function currentDispatch(code) {
  * draws on is chosen on the tab above, so that is a new dispatch rather than a
  * corrected one.
  *
- * `lines` is [{ lineId, categoryId, name, quantityKg }] for a categorised
- * source, and is ignored for MMRF, where `values.Total_Quantity_Kg` is the
- * whole of the entry.
+ * `lines` is [{ lineId, categoryId, name, quantityKg }].
+ *
+ * A dispatch with no lines at all is a total and nothing else, and is edited
+ * as one through `values.Total_Quantity_Kg`. Those are the MMRF dispatches
+ * made before MMRF stock was categorised, when a dispatch named a centre and
+ * carried its whole weight in one figure; they are still in the sheet and
+ * still have to be correctable. Whether a dispatch is one of them is read off
+ * its lines rather than its source type, because MMRF dispatches made since
+ * carry category lines like any other.
  */
 export async function updateDispatch({ code, values, lines = [], user }) {
   requireWrite();
 
   const { row, dispatch } = await currentDispatch(code);
-  const sourceType = row.Source_Type;
 
   // Everything the sheet holds except this dispatch, so its own kilos count as
   // still in stock while the replacement figures are checked.
   const others = dispatch.filter((d) => String(d.Dispatch_Code) !== String(code));
+
+  const allLines = await readTab(DISPATCH_LINES.tab).catch(() => []);
+  const mine = allLines.filter((l) => String(l.Dispatch_Code) === String(code));
+  const totalsOnly = mine.length === 0;
 
   const when = values.Dispatch_Date || row.Dispatch_Date;
   const patch = {
@@ -248,24 +243,29 @@ export async function updateDispatch({ code, values, lines = [], user }) {
     Updated_On: new Date().toISOString(),
   };
 
-  if (sourceType === "MMRF") {
+  if (totalsOnly) {
     const total = Number(values.Total_Quantity_Kg);
     if (!Number.isFinite(total) || total <= 0) {
       throw new Error("Enter the quantity dispatched.");
     }
 
-    const inwardMmrf = await readTab("Inward_MMRF").catch(() => []);
-    const have = mmrfAvailableOn({
-      mmrfCode: row.Source_Ref,
-      dispatchDate: when,
-      inwardMmrf,
-      dispatch: others,
-    });
-    if (total > have + 0.005) {
-      throw new Error(
-        `Only ${have.toFixed(2)} kg is available at ${row.Source_Ref} on ${when}. ` +
-          "Reduce the quantity."
-      );
+    // Only a dispatch that names one centre can be checked against that
+    // centre's balance; the check is skipped for anything else.
+    const centre = row.Source_Type === "MMRF" ? String(row.Source_Ref || "") : "";
+    if (centre && !centre.endsWith("pooled")) {
+      const inwardMmrf = await readTab("Inward_MMRF").catch(() => []);
+      const have = mmrfAvailableOn({
+        mmrfCode: centre,
+        dispatchDate: when,
+        inwardMmrf,
+        dispatch: others,
+      });
+      if (total > have + 0.005) {
+        throw new Error(
+          `Only ${have.toFixed(2)} kg is available at ${centre} on ${when}. ` +
+            "Reduce the quantity."
+        );
+      }
     }
 
     await updateRow(DISPATCH.tab, DISPATCH.idColumn, code, {
@@ -275,12 +275,8 @@ export async function updateDispatch({ code, values, lines = [], user }) {
     return { code, totalKg: Number(total.toFixed(2)), removedLines: 0 };
   }
 
-  const [dispatchLines, entryCategories] = await Promise.all([
-    readTab(DISPATCH_LINES.tab).catch(() => []),
-    readTab("Entry_Categories").catch(() => []),
-  ]);
-
-  const mine = dispatchLines.filter((l) => String(l.Dispatch_Code) === String(code));
+  const entryCategories = await readTab("Entry_Categories").catch(() => []);
+  const dispatchLines = allLines;
   const known = new Map(mine.map((l) => [String(l.Line_Id), l]));
 
   const kept = [];
@@ -303,7 +299,7 @@ export async function updateDispatch({ code, values, lines = [], user }) {
   }
 
   const available = availableOn({
-    sourceType,
+    sourceType: row.Source_Type,
     dispatchDate: when,
     entryCategories,
     dispatch: others,

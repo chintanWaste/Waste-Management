@@ -32,7 +32,18 @@ export default function DispatchEditDialog({ open, row, lines, data, onSaved, on
   const { list } = useSettings();
   const toast = useToast();
 
-  const isMmrf = row?.Source_Type === "MMRF";
+  /*
+   * A dispatch with no category lines is a total and nothing else, and is
+   * corrected as one. That is what the older MMRF dispatches are — a centre
+   * and a weight, from before MMRF stock was categorised. MMRF dispatches
+   * made since carry lines like any other source, so this reads the lines
+   * rather than the source type.
+   */
+  const totalsOnly = lines.length === 0;
+  const centre =
+    row?.Source_Type === "MMRF" && !String(row?.Source_Ref || "").endsWith("pooled")
+      ? String(row.Source_Ref || "")
+      : "";
 
   const [values, setValues] = useState(() => ({
     Dispatch_Date: row?.Dispatch_Date || today(),
@@ -57,7 +68,7 @@ export default function DispatchEditDialog({ open, row, lines, data, onSaved, on
   );
 
   const available = useMemo(() => {
-    if (isMmrf) return {};
+    if (totalsOnly) return {};
     return availableOn({
       sourceType: row.Source_Type,
       dispatchDate: values.Dispatch_Date,
@@ -65,17 +76,18 @@ export default function DispatchEditDialog({ open, row, lines, data, onSaved, on
       dispatch: others,
       dispatchLines: data.dispatchLines,
     });
-  }, [isMmrf, row, values.Dispatch_Date, data.entryCategories, data.dispatchLines, others]);
+  }, [totalsOnly, row, values.Dispatch_Date, data.entryCategories, data.dispatchLines, others]);
 
+  /** Only a dispatch that names a centre can be held to that centre's stock. */
   const mmrfAvailable = useMemo(() => {
-    if (!isMmrf) return 0;
+    if (!totalsOnly || !centre) return null;
     return mmrfAvailableOn({
-      mmrfCode: row.Source_Ref,
+      mmrfCode: centre,
       dispatchDate: values.Dispatch_Date,
       inwardMmrf: data.inwardMmrf || [],
       dispatch: others,
     });
-  }, [isMmrf, row, values.Dispatch_Date, data.inwardMmrf, others]);
+  }, [totalsOnly, centre, values.Dispatch_Date, data.inwardMmrf, others]);
 
   const editedLines = lines.map((l) => ({
     lineId: l.Line_Id,
@@ -90,14 +102,14 @@ export default function DispatchEditDialog({ open, row, lines, data, onSaved, on
 
   const kept = editedLines.filter((l) => l.quantityKg > 0);
   const overdrawn = editedLines.filter((l) => l.quantityKg > l.available + 0.005);
-  const newTotal = isMmrf
+  const newTotal = totalsOnly
     ? Number(total) || 0
     : kept.reduce((sum, l) => sum + l.quantityKg, 0);
 
   const headerReady =
     values.Dispatch_Date && values.Vendor_Code && values.Purpose && values.Financials;
 
-  const mmrfOver = isMmrf && newTotal > mmrfAvailable + 0.005;
+  const mmrfOver = totalsOnly && newTotal > mmrfAvailable + 0.005;
 
   const changed =
     values.Dispatch_Date !== (row?.Dispatch_Date || "") ||
@@ -109,7 +121,7 @@ export default function DispatchEditDialog({ open, row, lines, data, onSaved, on
 
   const ready =
     headerReady && changed && !overdrawn.length && !mmrfOver &&
-    (isMmrf ? newTotal > 0 : kept.length > 0);
+    (totalsOnly ? newTotal > 0 : kept.length > 0);
 
   const save = async () => {
     setSaving(true);
@@ -189,10 +201,10 @@ export default function DispatchEditDialog({ open, row, lines, data, onSaved, on
 
       <div className="formsection">
         <div className="formsection__title">
-          {isMmrf ? "Quantity dispatched" : "Category quantities"}
+          {totalsOnly ? "Quantity dispatched" : "Category quantities"}
         </div>
 
-        {isMmrf ? (
+        {totalsOnly ? (
           <div className="formgrid">
             <div className="field">
               <label className="field__label">
@@ -270,7 +282,7 @@ export default function DispatchEditDialog({ open, row, lines, data, onSaved, on
         </Banner>
       )}
 
-      {!isMmrf && kept.length === 0 && lines.length > 0 && (
+      {!totalsOnly && kept.length === 0 && lines.length > 0 && (
         <Banner tone="warn">
           Every category is set to 0. A dispatch has to keep at least one — delete the
           whole dispatch instead.

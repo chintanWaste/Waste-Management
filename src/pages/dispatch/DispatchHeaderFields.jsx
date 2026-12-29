@@ -7,6 +7,11 @@ import { today } from "../../utils/format";
 /**
  * The fields every dispatch tab shares (section 14.1).
  * No rate or amount is entered — that is tracked outside the application.
+ *
+ * Purpose is not here. One load can leave for more than one reason — the dry
+ * waste to a recycler, the wet to a composter — and a single box at the top
+ * forced that out into two passes over the same screen. It is asked for on
+ * each row of stock instead, and the dispatch is split by it on submit.
  */
 export default function DispatchHeaderFields({ values, onChange, vendors }) {
   const { list } = useSettings();
@@ -29,12 +34,6 @@ export default function DispatchHeaderFields({ values, onChange, vendors }) {
           value: v.Vendor_Code, label: `${v.Vendor_Code} — ${v.Vendor_Name}`,
         }))}
         placeholder="Choose the buying vendor…"
-      />
-
-      <SelectInput
-        label="Purpose" required value={values.Purpose} onChange={set("Purpose")}
-        options={list(SETTING.dispatchPurposes)}
-        hint="Anything other than Disposal counts as landfill diversion"
       />
 
       <SelectInput

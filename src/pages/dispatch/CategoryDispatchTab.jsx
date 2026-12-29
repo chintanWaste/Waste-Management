@@ -4,7 +4,9 @@ import Button from "../../components/common/Button";
 import Card from "../../components/common/Card";
 import { SearchBox } from "../../components/common/Field";
 import { Banner, EmptyState } from "../../components/common/States";
+import { SETTING } from "../../config/appConfig";
 import { useAuth } from "../../context/AuthContext";
+import { useSettings } from "../../context/SettingsContext";
 import { useToast } from "../../context/ToastContext";
 import { useCategories } from "../../hooks/useCategories";
 import { createCategoryDispatch } from "../../services/dispatchService";
@@ -15,21 +17,34 @@ import DispatchStockPicker from "./DispatchStockPicker";
 import DispatchList from "./DispatchList";
 
 const EMPTY = {
-  Dispatch_Date: today(), Vendor_Code: "", Purpose: "", Financials: "", Area: "",
+  Dispatch_Date: today(), Vendor_Code: "", Financials: "", Area: "",
 };
 
 /**
  * Dispatch of categorised stock — Special collection, RRR on Wheels and BWG
  * (specification sections 14.3–14.5). BWG stock is pooled across all collection
  * vendors, and the buying vendor can be any vendor.
+ *
+ * Purpose is chosen per line, not once for the load, so a single pass over
+ * this screen can send the dry waste to a recycler and the wet to a composter.
+ * The dispatch record still holds one purpose each: the lines are grouped by
+ * purpose on submit and saved as one dispatch per group, which leaves every
+ * report, certificate and diversion figure reading exactly what it did before.
  */
 export default function CategoryDispatchTab({ sourceType, label, data, reload, loading, error }) {
   const { user } = useAuth();
   const toast = useToast();
   const { byId } = useCategories();
+  const { list } = useSettings();
+
+  const purposeOptions = useMemo(
+    () => list(SETTING.dispatchPurposes).map((o) => (typeof o === "string" ? o : o.value)),
+    [list]
+  );
 
   const [values, setValues] = useState(EMPTY);
   const [amounts, setAmounts] = useState({});
+  const [purposes, setPurposes] = useState({});
   const [query, setQuery] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -65,24 +80,38 @@ export default function CategoryDispatchTab({ sourceType, label, data, reload, l
   }, [available, byId, query]);
 
   const lines = stockRows
-    .map((r) => ({ ...r, quantityKg: Number(amounts[r.categoryId]) || 0 }))
+    .map((r) => ({
+      ...r,
+      quantityKg: Number(amounts[r.categoryId]) || 0,
+      purpose: purposes[r.categoryId] || "",
+    }))
     .filter((r) => r.quantityKg > 0);
 
   const total = lines.reduce((sum, l) => sum + l.quantityKg, 0);
   const overdrawn = lines.filter((l) => l.quantityKg > l.available + 0.005);
 
+  /* A quantity with no purpose has nowhere to be filed, so it blocks the save. */
+  const unpurposed = lines.filter((l) => !l.purpose);
+
   const ready =
-    values.Dispatch_Date && values.Vendor_Code && values.Purpose && values.Financials &&
-    lines.length > 0 && overdrawn.length === 0;
+    values.Dispatch_Date && values.Vendor_Code && values.Financials &&
+    lines.length > 0 && overdrawn.length === 0 && unpurposed.length === 0;
 
   const submit = async () => {
     setSaving(true);
     try {
-      const { code, totalKg } = await createCategoryDispatch({
+      const { codes, totalKg } = await createCategoryDispatch({
         sourceType, values, lines, user,
       });
-      toast.success(`Dispatch ${code} created`, `${kg(totalKg)} to ${values.Vendor_Code}.`);
+      toast.success(
+        codes.length === 1
+          ? `Dispatch ${codes[0]} created`
+          : `${codes.length} dispatches created`,
+        `${kg(totalKg)} to ${values.Vendor_Code}` +
+          (codes.length === 1 ? "." : `, one per purpose — ${codes.join(", ")}.`)
+      );
       setAmounts({});
+      setPurposes({});
       setValues({ ...EMPTY, Dispatch_Date: values.Dispatch_Date });
       reload();
     } catch (err) {
@@ -111,8 +140,9 @@ export default function CategoryDispatchTab({ sourceType, label, data, reload, l
                 Available stock on {values.Dispatch_Date}
               </div>
               <span className="u-small u-muted">
-                Enter a quantity at any level — a figure on a stream or a group is shared
-                over the {sourceType === "BWG" ? "categories" : "groups"} under it.
+                Enter a purpose and a quantity at any level — both are shared over the{" "}
+                {sourceType === "BWG" ? "categories" : "groups"} under it. Lines with
+                different purposes are saved as separate dispatches.
               </span>
             </div>
             <SearchBox value={query} onChange={setQuery} placeholder="Find a category…" />
@@ -127,6 +157,12 @@ export default function CategoryDispatchTab({ sourceType, label, data, reload, l
             <DispatchStockPicker
               rows={stockRows}
               amounts={amounts}
+              purposes={purposes}
+              purposeOptions={purposeOptions}
+              onPurpose={(categoryId, value) =>
+                setPurposes((p) => ({ ...p, [categoryId]: value }))
+              }
+              onPurposeMany={(patch) => setPurposes((p) => ({ ...p, ...patch }))}
               searching={Boolean(query.trim())}
               // Only BWG is characterised to the category; the rest stop at
               // the material group, so that is where their rows stop too.
@@ -140,6 +176,15 @@ export default function CategoryDispatchTab({ sourceType, label, data, reload, l
             />
           )}
         </div>
+
+        {unpurposed.length > 0 && overdrawn.length === 0 && (
+          <Banner tone="warn">
+            {unpurposed.length === 1
+              ? `Choose a purpose for ${unpurposed[0].name}.`
+              : `${unpurposed.length} lines still need a purpose.`}{" "}
+            Every line has to say why it is leaving.
+          </Banner>
+        )}
 
         {overdrawn.length > 0 && (
           <Banner tone="danger">

@@ -207,21 +207,30 @@ export function bwgUncategorised({ inwardBwg, bwgCharacterisation, entryCategori
 }
 
 /**
- * What MMRF dispatch takes out, before the period and within it.
+ * What MMRF dispatches made before the change take out, before the period and
+ * within it.
  *
- * An MMRF dispatch is a total for a centre and carries no category lines, so
- * none of it can be attributed to a material group the way a BWG, RRR or
- * Special dispatch can. The stock tree shows it on a line of its own for that
- * reason, and `before` is what keeps the opening figure honest: kilos that
- * left the centre earlier are already gone, however the collection they came
- * out of was categorised.
+ * MMRF is dispatched by material group now, and those dispatches carry
+ * category lines that `categoryStock` deducts group by group like any other
+ * source's. What this counts is the older kind: a centre and a total, with no
+ * lines under it, from when a centre's total was all MMRF stock amounted to.
+ * None of it can be attributed to a group, so the stock tree shows it on a
+ * line of its own — and `before` is what keeps the opening figure honest:
+ * kilos that left earlier are gone, however the collection they came out of
+ * was categorised.
+ *
+ * A dispatch is judged by whether it has lines, not by its source type, so
+ * the two kinds can sit in the sheet together without being counted twice.
  */
-export function mmrfDispatchTotals({ dispatch, from, to }) {
+export function mmrfDispatchTotals({ dispatch, dispatchLines = [], from, to }) {
   let earlier = 0;
   let inPeriod = 0;
 
+  const withLines = new Set(dispatchLines.map((l) => String(l.Dispatch_Code)));
+
   for (const row of dispatch) {
     if (!live(row) || row.Source_Type !== "MMRF") continue;
+    if (withLines.has(String(row.Dispatch_Code))) continue;
     const amount = num(row.Total_Quantity_Kg);
     if (before(row.Dispatch_Date, from)) earlier += amount;
     else if (within(row.Dispatch_Date, from, to)) inPeriod += amount;

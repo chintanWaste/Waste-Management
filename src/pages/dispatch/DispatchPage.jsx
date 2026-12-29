@@ -7,11 +7,16 @@ import { useAuth } from "../../context/AuthContext";
 import { useSheets } from "../../hooks/useSheets";
 import useStickyTab from "../../hooks/useStickyTab";
 import CategoryDispatchTab from "./CategoryDispatchTab";
-import MmrfDispatchTab from "./MmrfDispatchTab";
 
 /**
  * Section 14 — dispatch.
  * Four tabs, each drawing only on its own source type's stock.
+ *
+ * All four work the same way now. MMRF used to have a tab of its own, asking
+ * how much was leaving each centre, because a centre's total was all its
+ * stock amounted to. It is categorised like the rest since — per area and
+ * date — so it is dispatched by material group like the rest, and a dispatch
+ * is no longer tied to one centre.
  */
 const SOURCES = ["MMRF", "SPECIAL", "RRR", "BWG"];
 
@@ -24,6 +29,7 @@ export default function DispatchPage() {
   ]);
 
   const sources = useMemo(() => SOURCES.filter((s) => canUseSource(s)), [canUseSource]);
+
   const [current, setActiveSource] = useStickyTab("dispatch", sources, sources[0] || "MMRF");
 
   return (
@@ -54,19 +60,15 @@ export default function DispatchPage() {
             onChange={setActiveSource}
           />
 
-          {current === "MMRF" ? (
-            <MmrfDispatchTab data={data} reload={reload} loading={loading} error={error} />
-          ) : (
-            <CategoryDispatchTab
-              key={current}
-              sourceType={current}
-              label={SOURCE_TYPE_LABEL[current]}
-              data={data}
-              reload={reload}
-              loading={loading}
-              error={error}
-            />
-          )}
+          <CategoryDispatchTab
+            key={current}
+            sourceType={current}
+            label={SOURCE_TYPE_LABEL[current]}
+            data={data}
+            reload={reload}
+            loading={loading}
+            error={error}
+          />
         </>
       )}
     </>

@@ -11,6 +11,7 @@ import { createCategoryDispatch } from "../../services/dispatchService";
 import { kg, num, today } from "../../utils/format";
 import { availableOn } from "../../utils/stock";
 import DispatchHeaderFields from "./DispatchHeaderFields";
+import DispatchStockPicker from "./DispatchStockPicker";
 import DispatchList from "./DispatchList";
 
 const EMPTY = {
@@ -117,47 +118,17 @@ export default function CategoryDispatchTab({ sourceType, label, data, reload, l
               text={`Nothing categorised and undispatched is held in ${label} stock on this date. An entry has to be categorised before it can be dispatched — it can be dispatched the same day it was collected.`}
             />
           ) : (
-            <div className="tablewrap">
-              <table className="table">
-                <thead>
-                  <tr>
-                    <th>Category</th>
-                    <th>Material group</th>
-                    <th className="u-right">Available (kg)</th>
-                    <th style={{ width: 170 }}>Quantity to dispatch (kg)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {stockRows.map((r) => {
-                    const entered = Number(amounts[r.categoryId]) || 0;
-                    const over = entered > r.available + 0.005;
-                    return (
-                      <tr key={r.categoryId}>
-                        <td>
-                          {r.name}
-                          {r.certificate === "Required" && (
-                            <span className="badge badge--info" style={{ marginLeft: 8 }}>Certificate</span>
-                          )}
-                        </td>
-                        <td className="u-small u-muted">{r.stream} · {r.group}</td>
-                        <td className="u-right u-mono">{num(r.available, 2)}</td>
-                        <td>
-                          <input
-                            type="number" min="0" max={r.available} step="0.01"
-                            className={`input ${over ? "input--error" : ""}`}
-                            style={{ textAlign: "right" }} placeholder="0"
-                            value={amounts[r.categoryId] ?? ""}
-                            onChange={(e) =>
-                              setAmounts((a) => ({ ...a, [r.categoryId]: e.target.value }))
-                            }
-                          />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+            <DispatchStockPicker
+              rows={stockRows}
+              amounts={amounts}
+              searching={Boolean(query.trim())}
+              // Only BWG is characterised to the category; the rest stop at
+              // the material group, so that is where their rows stop too.
+              showCategories={sourceType === "BWG"}
+              onChange={(categoryId, value) =>
+                setAmounts((a) => ({ ...a, [categoryId]: value }))
+              }
+            />
           )}
         </div>
 

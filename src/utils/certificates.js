@@ -1,15 +1,24 @@
 /**
  * Certificate calculations (specification section 15).
  *
- * Only categorised sources count: RRR on Wheels, BWG and Special collection.
- * MMRF dispatches are shown separately and are never tracked for certificates
- * (sections 14.2 and 15.1). Within those, only categories whose master row says
- * "Required" count towards a material group's certificate.
+ * Every source counts. Sections 14.2 and 15.1 kept MMRF out, and the reason
+ * was sound while it lasted: a centre's total was all an MMRF dispatch
+ * amounted to, and there was no material group on it to certify. MMRF is a
+ * pooled, categorised source now, and its lines carry a material group and a
+ * certificate requirement exactly like the others — so waste that needs a
+ * certificate is chased for one whichever gate it came in at, which is what
+ * the certificate is for.
+ *
+ * Within that, only categories whose master row says "Required" count towards
+ * a material group's certificate.
  */
 
 import { parseDate } from "./format";
 
-const CATEGORISED = new Set(["RRR", "BWG", "SPECIAL"]);
+/** The sources whose dispatches a vendor certificate covers, in tab order. */
+export const CERTIFIED_SOURCES = ["MMRF", "RRR", "BWG", "SPECIAL"];
+
+const CATEGORISED = new Set(CERTIFIED_SOURCES);
 
 const num = (value) => {
   const n = Number(value);
@@ -27,52 +36,61 @@ const inRange = (value, from, to) => {
 };
 
 /**
- * What has been dispatched to one vendor, split by material group.
+ * What has been dispatched to one vendor, split by material group and source.
+ *
+ * Every figure on this screen except the MMRF one counts certificate-required
+ * waste only. It used to count all of it, which put a total on the screen that
+ * the table below could not account for: 60 kg "dispatched for certification"
+ * over a table showing 10 kg, with nothing to say where the other 50 went. A
+ * category the master marks "Not Required" is not waiting on anybody, so it is
+ * not what this page is counting.
+ *
+ * The per-source figures therefore add up to trackedTotal exactly, which is
+ * the arithmetic someone reading the cards will do.
  *
  * Returns {
  *   byGroup: { Plastic: { dispatched, required } },
- *   byStream: { Dry: kg },
- *   trackedTotal, mmrfTotal
+ *   bySource: { MMRF: kg, RRR: kg, BWG: kg, SPECIAL: kg },
+ *   trackedTotal
  * }
  */
 export function vendorDispatched({ vendorCode, dispatch, dispatchLines, from, to }) {
   const tracked = new Map();
-  let mmrfTotal = 0;
 
   for (const row of dispatch) {
     if (!live(row) || row.Vendor_Code !== vendorCode) continue;
     if (from || to) {
       if (!inRange(row.Dispatch_Date, from, to)) continue;
     }
-    if (row.Source_Type === "MMRF") {
-      mmrfTotal += num(row.Total_Quantity_Kg);
-      continue;
-    }
     if (CATEGORISED.has(row.Source_Type)) tracked.set(row.Dispatch_Code, row);
   }
 
   const byGroup = {};
-  const byStream = {};
+  const bySource = {};
   let trackedTotal = 0;
 
+  for (const source of CATEGORISED) bySource[source] = 0;
+
   for (const line of dispatchLines) {
-    if (!tracked.has(line.Dispatch_Code)) continue;
+    const row = tracked.get(line.Dispatch_Code);
+    if (!row) continue;
 
     const kg = num(line.Quantity_Kg);
     const group = line.Material_Group || "Unspecified";
-    const stream = line.Waste_Stream || "Unspecified";
-
-    trackedTotal += kg;
-    byStream[stream] = (byStream[stream] || 0) + kg;
 
     if (!byGroup[group]) byGroup[group] = { dispatched: 0, required: 0 };
     byGroup[group].dispatched += kg;
 
-    // Only certificate-required categories count towards the certificate.
-    if (line.Certificate_Requirement === "Required") byGroup[group].required += kg;
+    // Only certificate-required categories count towards the certificate,
+    // and so only those are counted anywhere on this screen.
+    if (line.Certificate_Requirement !== "Required") continue;
+
+    byGroup[group].required += kg;
+    trackedTotal += kg;
+    bySource[row.Source_Type] = (bySource[row.Source_Type] || 0) + kg;
   }
 
-  return { byGroup, byStream, trackedTotal, mmrfTotal };
+  return { byGroup, bySource, trackedTotal };
 }
 
 /** Kg certified by a vendor, per material group. */

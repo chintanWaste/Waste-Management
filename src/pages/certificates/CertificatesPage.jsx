@@ -30,7 +30,7 @@ export default function CertificatesPage() {
     <>
       <PageHeader
         title="Certificates"
-        description="Track the processing certificates received from vendors, and issue diversion certificates to BWGs from them. MMRF dispatches are not tracked for certificates."
+        description="Track the processing certificates received from vendors, and issue diversion certificates to BWGs from them. Every source is tracked; diversion certificates are issued to BWGs only."
       />
 
       <Tabs

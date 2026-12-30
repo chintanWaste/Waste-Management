@@ -10,6 +10,7 @@ import RecordDetails from "../../components/common/RecordDetails";
 import { rowActionsColumn } from "../../components/common/rowActions";
 import { SelectInput } from "../../components/common/Field";
 import { Banner, EmptyState } from "../../components/common/States";
+import { SOURCE_TYPE_LABEL } from "../../config/appConfig";
 import { isWriteConfigured } from "../../config/driveSchema";
 import { useAuth } from "../../context/AuthContext";
 import { useToast } from "../../context/ToastContext";
@@ -20,8 +21,8 @@ import {
   clearCertificateRequirement, deleteVendorCertificate, setCertificateRequirement,
 } from "../../services/certificateService";
 import {
-  certificateRows, certificatesWithRemaining, NOT_REQUIRED, REQUIRED,
-  requirementsFromSettings, vendorDispatched,
+  certificateRows, certificatesWithRemaining, CERTIFIED_SOURCES, NOT_REQUIRED,
+  REQUIRED, requirementsFromSettings, vendorDispatched,
 } from "../../utils/certificates";
 import { date, kg } from "../../utils/format";
 import AddCertificateModal from "./AddCertificateModal";
@@ -34,8 +35,6 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
   const { certificateGroups } = useCategories();
 
   const [vendorCode, setVendorCode] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
   const [adding, setAdding] = useState(null);
   // The material group whose answer is being written, so that one dropdown is
   // held while the sheet catches up.
@@ -68,9 +67,9 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
   const totals = useMemo(() => {
     if (!vendorCode) return null;
     return vendorDispatched({
-      vendorCode, dispatch: data.dispatch, dispatchLines: data.dispatchLines, from, to,
+      vendorCode, dispatch: data.dispatch, dispatchLines: data.dispatchLines,
     });
-  }, [vendorCode, data.dispatch, data.dispatchLines, from, to]);
+  }, [vendorCode, data.dispatch, data.dispatchLines]);
 
   const rows = useMemo(() => {
     if (!vendorCode) return [];
@@ -88,9 +87,8 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
           Status: "Active",
         })),
       ],
-      from, to,
     });
-  }, [vendorCode, data, certificateGroups, chosen, from, to]);
+  }, [vendorCode, data, certificateGroups, chosen]);
 
   /**
    * Answer whether this vendor has to certify a material group.
@@ -225,18 +223,6 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
           }))}
           placeholder="Choose a vendor…"
         />
-        <div className="field">
-          <label className="field__label">From</label>
-          <input type="date" className="input" value={from} onChange={(e) => setFrom(e.target.value)} />
-        </div>
-        <div className="field">
-          <label className="field__label">To</label>
-          <input type="date" className="input" value={to} onChange={(e) => setTo(e.target.value)} />
-        </div>
-        <div className="u-grow" />
-        <button className="btn btn--secondary" onClick={() => { setFrom(""); setTo(""); }}>
-          All time
-        </button>
       </div>
 
       {!vendorCode ? (
@@ -253,18 +239,19 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
               <div className="stat__label">Dispatched for certification</div>
               <div className="stat__value">{kg(totals.trackedTotal, 0)}</div>
               <div className="stat__split">
-                <span>RRR on Wheels, BWG and Special collection only</span>
+                <span>Certificate-required waste only</span>
               </div>
             </div>
-            <div className="stat">
-              <div className="stat__label">MMRF dispatches</div>
-              <div className="stat__value">{kg(totals.mmrfTotal, 0)}</div>
-              <div className="stat__split"><span>Not tracked for certificates</span></div>
-            </div>
-            {Object.entries(totals.byStream).map(([stream, value]) => (
-              <div className="stat" key={stream}>
-                <div className="stat__label">{stream}</div>
-                <div className="stat__value">{kg(value, 0)}</div>
+            {/*
+              * Every source, always all four even at nil, because their whole
+              * use is that they add up to the figure above them — a card that
+              * disappears at nil leaves a sum that no longer visibly works
+              * out.
+              */}
+            {CERTIFIED_SOURCES.map((source) => (
+              <div className="stat" key={source}>
+                <div className="stat__label">{SOURCE_TYPE_LABEL[source]}</div>
+                <div className="stat__value">{kg(totals.bySource[source] || 0, 0)}</div>
               </div>
             ))}
           </div>
@@ -277,7 +264,7 @@ export default function VendorCertificatesTab({ data, reload, loading, error }) 
             {rows.length === 0 ? (
               <EmptyState
                 title="Nothing to Certify"
-                text="No certificate-required waste has been dispatched to this vendor in this period."
+                text="No certificate-required waste has been dispatched to this vendor."
               />
             ) : (
               <div className="tablewrap">

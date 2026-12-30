@@ -44,6 +44,14 @@ export default function CategoryDispatchTab({ sourceType, label, data, reload, l
 
   const [values, setValues] = useState(EMPTY);
   const [amounts, setAmounts] = useState({});
+  /*
+   * Which row of the table each figure was typed on. A weight typed on a
+   * stream is shared down over the groups under it, so the saved line cannot
+   * say by itself whether the stream or the group was the thing dispatched —
+   * and where a stream holds one group the two are identical. Kept here and
+   * written to the line, so the entry reads back at the level it was made at.
+   */
+  const [levels, setLevels] = useState({});
   const [purposes, setPurposes] = useState({});
   const [query, setQuery] = useState("");
   const [saving, setSaving] = useState(false);
@@ -84,6 +92,7 @@ export default function CategoryDispatchTab({ sourceType, label, data, reload, l
       ...r,
       quantityKg: Number(amounts[r.categoryId]) || 0,
       purpose: purposes[r.categoryId] || "",
+      enteredAt: levels[r.categoryId] || "category",
     }))
     .filter((r) => r.quantityKg > 0);
 
@@ -96,6 +105,28 @@ export default function CategoryDispatchTab({ sourceType, label, data, reload, l
   const ready =
     values.Dispatch_Date && values.Vendor_Code && values.Financials &&
     lines.length > 0 && overdrawn.length === 0 && unpurposed.length === 0;
+
+  /*
+   * What the button is still waiting for, said beside it.
+   *
+   * A disabled Submit that does not say why reads as a broken one: the click
+   * lands on nothing, no request is made, so the loader that covers the page
+   * on every save never appears either — and the screen looks stuck when it
+   * is simply holding out for a vendor. The two levels of the stock table
+   * already explain themselves through their own banners, so only the header
+   * fields and an empty table are named here.
+   */
+  const missing = [
+    !values.Dispatch_Date && "a dispatch date",
+    !values.Vendor_Code && "a vendor",
+    !values.Financials && "the financials",
+    lines.length === 0 && "a quantity on at least one line",
+  ].filter(Boolean);
+
+  const andList = (items) =>
+    items.length <= 1
+      ? items.join("")
+      : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 
   const submit = async () => {
     setSaving(true);
@@ -111,6 +142,7 @@ export default function CategoryDispatchTab({ sourceType, label, data, reload, l
           (codes.length === 1 ? "." : `, one per purpose — ${codes.join(", ")}.`)
       );
       setAmounts({});
+      setLevels({});
       setPurposes({});
       setValues({ ...EMPTY, Dispatch_Date: values.Dispatch_Date });
       reload();
@@ -140,9 +172,9 @@ export default function CategoryDispatchTab({ sourceType, label, data, reload, l
                 Available stock on {values.Dispatch_Date}
               </div>
               <span className="u-small u-muted">
-                Enter a purpose and a quantity at any level — both are shared over the{" "}
-                {sourceType === "BWG" ? "categories" : "groups"} under it. Lines with
-                different purposes are saved as separate dispatches.
+                Open a stream to enter against its material groups
+                {sourceType === "BWG" ? " and the categories under them" : ""}. Lines
+                with different purposes are saved as separate dispatches.
               </span>
             </div>
             <SearchBox value={query} onChange={setQuery} placeholder="Find a category…" />
@@ -167,12 +199,20 @@ export default function CategoryDispatchTab({ sourceType, label, data, reload, l
               // Only BWG is characterised to the category; the rest stop at
               // the material group, so that is where their rows stop too.
               showCategories={sourceType === "BWG"}
-              onChange={(categoryId, value) =>
-                setAmounts((a) => ({ ...a, [categoryId]: value }))
-              }
+              onChange={(categoryId, value, level) => {
+                setAmounts((a) => ({ ...a, [categoryId]: value }));
+                setLevels((l) => ({ ...l, [categoryId]: level }));
+              }}
               // A figure entered on a stream or a group lands on several
-              // categories at once.
-              onChangeMany={(patch) => setAmounts((a) => ({ ...a, ...patch }))}
+              // categories at once, and they all carry the level it was
+              // entered at.
+              onChangeMany={(patch, level) => {
+                setAmounts((a) => ({ ...a, ...patch }));
+                setLevels((l) => ({
+                  ...l,
+                  ...Object.fromEntries(Object.keys(patch).map((id) => [id, level])),
+                }));
+              }}
             />
           )}
         </div>
@@ -200,6 +240,12 @@ export default function CategoryDispatchTab({ sourceType, label, data, reload, l
             <span className="u-grow u-small u-muted">
               Total to dispatch: <b>{kg(total)}</b> across {lines.length} categor
               {lines.length === 1 ? "y" : "ies"}
+              {missing.length > 0 && (
+                <>
+                  {" · "}
+                  <span className="u-pending">Still needed: {andList(missing)}</span>
+                </>
+              )}
             </span>
             <Button onClick={submit} disabled={!ready || saving}>
               <Truck size={15} aria-hidden="true" />

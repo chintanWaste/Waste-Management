@@ -355,6 +355,14 @@ export const TABS = {
     columns: [
       "Line_Id", "Dispatch_Code", "Category_Id", "Waste_Category",
       "Material_Group", "Waste_Stream", "Quantity_Kg",
+      // Which row of the stock table the figure was typed on: "stream",
+      // "group" or "category". A weight typed on a stream is shared down over
+      // the groups under it, because stock is held per group — so without
+      // this the line looks exactly like one typed on the group itself, and
+      // where a stream holds only one group the two cannot be told apart at
+      // all. Recorded so the dispatch can be read back at the level it was
+      // actually made at.
+      "Entered_At",
       "Certificate_Requirement", "Created_On",
     ],
   },

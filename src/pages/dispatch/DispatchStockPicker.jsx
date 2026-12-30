@@ -16,23 +16,26 @@ const round = (n) => Number(n.toFixed(2));
  * number someone dispatching paper is actually working from — and it is the
  * shape the stock screen already uses, so the two read alike.
  *
- * A quantity can be entered at any level. What is dispatched is always a list
- * of categories, so a figure typed on a stream or a group is shared down to
- * the categories under it, filling each to its available weight in turn until
- * the figure is used up — and the categories show what they were filled with,
- * so what will actually be dispatched is on screen rather than implied. Fill
- * a level to everything it has and the categories under it are at their own
- * maximum too; there is nothing left for them to take.
+ * A stream carries no purpose and no quantity. It is a heading — "Dry" is not
+ * a material a vendor takes, and a weight entered against it had to be shared
+ * down over the groups beneath to mean anything, which left the dispatch
+ * recorded against materials nobody had chosen. The purpose and the weight are
+ * asked for on the rows that name a material: the group, and under it the
+ * category where the source is characterised that far.
  *
- * The figure on a parent row is therefore never a second record of the same
+ * A figure on a group is still shared down over its categories, filling each
+ * to its available weight in turn until the figure is used up — and the
+ * categories show what they were filled with, so what will actually be
+ * dispatched is on screen rather than implied.
+ *
+ * The figure on a group row is therefore never a second record of the same
  * kilos — it is the sum of its categories, which is why typing into a
  * category changes it straight away.
  *
  * It opens as an accordion: every stream closed, one open at a time, and
  * within it one group at a time. A dispatch is nearly always of one thing, so
  * the whole break-up laid out at once is a long list to scroll past to reach
- * the one line being typed into. Closed, a stream still carries its own total
- * and its own input, so dispatching all of a stream needs no opening at all.
+ * the one line being typed into.
  *
  * Opening a second stream closes the first rather than adding to the list,
  * which is what keeps the screen the same height however much stock there is.
@@ -43,12 +46,12 @@ const round = (n) => Number(n.toFixed(2));
  * row hidden inside a collapsed group would look like no match at all.
  *
  * Purpose is asked for here rather than once at the top, because one load can
- * leave for more than one reason — the dry waste to a recycler, the wet to a
- * composter. Like a quantity it can be set at any level and is shared down to
- * the categories under it; a parent whose categories disagree shows "Mixed"
- * and setting it again makes them agree. On submit the lines are grouped by
- * purpose and saved as one dispatch per purpose, so the purpose on a dispatch
- * record still means what it always did.
+ * leave for more than one reason — the paper to a recycler, the organics to a
+ * composter. Like a quantity it is set on a group or a category and shared
+ * down; a group whose categories disagree shows "Mixed" and setting it again
+ * makes them agree. On submit the lines are grouped by purpose and saved as
+ * one dispatch per purpose, so the purpose on a dispatch record still means
+ * what it always did.
  *
  * `showCategories` is false for the sources that are only ever broken up as
  * far as the material group — MMRF, RRR on Wheels and Special collection.
@@ -157,7 +160,7 @@ export default function DispatchStockPicker({
    * The over-draw it causes is the same one a category typed into directly
    * causes, and is caught the same way.
    */
-  const spread = (items, target) => {
+  const spread = (items, target, level) => {
     let left = Math.max(0, Number(target) || 0);
     const next = {};
     items.forEach((item, i) => {
@@ -166,7 +169,7 @@ export default function DispatchStockPicker({
       next[item.categoryId] = take > TOLERANCE ? String(round(take)) : "";
       left = round(left - take);
     });
-    onChangeMany(next);
+    onChangeMany(next, level);
   };
 
   /** The value a parent box shows: what is being typed, else its own sum. */
@@ -176,7 +179,7 @@ export default function DispatchStockPicker({
     return sum > TOLERANCE ? String(sum) : "";
   };
 
-  const parentInput = (key, items, available) => {
+  const parentInput = (key, items, available, level) => {
     const sum = entered(items);
     const over = sum > available + TOLERANCE;
     const full = !over && available > 0 && sum >= available - TOLERANCE;
@@ -194,7 +197,7 @@ export default function DispatchStockPicker({
           value={parentValue(key, items)}
           onChange={(e) => {
             setDraft({ key, text: e.target.value });
-            spread(items, e.target.value);
+            spread(items, e.target.value, level);
           }}
           onBlur={() => setDraft(null)}
         />
@@ -227,7 +230,6 @@ export default function DispatchStockPicker({
         <tbody>
           {streams.map((stream) => {
             const streamOpen = searching || openStream === stream.name;
-            const streamItems = stream.groups.flatMap((g) => g.items);
 
             return [
               <tr key={stream.name} className="stockrow stockrow--stream">
@@ -243,8 +245,13 @@ export default function DispatchStockPicker({
                   </button>
                 </td>
                 <td className="u-right u-mono"><b>{figure(stream.available)}</b></td>
-                <td>{purposeSelect(streamItems)}</td>
-                <td>{parentInput(stream.name, streamItems, stream.available)}</td>
+                {/*
+                  * A stream is a heading, not a thing to dispatch. Its total
+                  * is what it is worth knowing; the purpose and the weight are
+                  * asked for on the rows that name an actual material.
+                  */}
+                <td />
+                <td />
               </tr>,
 
               ...(streamOpen
@@ -300,7 +307,12 @@ export default function DispatchStockPicker({
                               className={`input ${over ? "input--error" : ""}`}
                               style={{ textAlign: "right" }} placeholder="0"
                               value={amounts[onlyLine.categoryId] ?? ""}
-                              onChange={(e) => onChange(onlyLine.categoryId, e.target.value)}
+                              // This row is the group's own row, however it
+                              // is drawn, so a figure typed here was typed
+                              // on the group.
+                              onChange={(e) =>
+                                onChange(onlyLine.categoryId, e.target.value, "group")
+                              }
                             />
                             {over && (
                               <div className="field__error">
@@ -309,7 +321,7 @@ export default function DispatchStockPicker({
                             )}
                           </td>
                         ) : (
-                          <td>{parentInput(key, group.items, group.available)}</td>
+                          <td>{parentInput(key, group.items, group.available, "group")}</td>
                         )}
                       </tr>,
 
@@ -338,7 +350,9 @@ export default function DispatchStockPicker({
                                     className={`input ${itemOver ? "input--error" : ""}`}
                                     style={{ textAlign: "right" }} placeholder="0"
                                     value={amounts[r.categoryId] ?? ""}
-                                    onChange={(e) => onChange(r.categoryId, e.target.value)}
+                                    onChange={(e) =>
+                                      onChange(r.categoryId, e.target.value, "category")
+                                    }
                                   />
                                   {itemOver && (
                                     <div className="field__error">

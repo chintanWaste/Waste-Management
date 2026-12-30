@@ -53,7 +53,7 @@ function nextLineNumber(rows) {
 /**
  * Dispatch categorised stock (BWG, RRR on Wheels, Special collection).
  * `lines` is [{ categoryId, name, group, stream, certificate, quantityKg,
- * purpose }].
+ * purpose, enteredAt }].
  *
  * Purpose is chosen per line on the screen, but a dispatch record holds one
  * purpose for the whole load — that single column is what the dashboard's
@@ -152,6 +152,9 @@ export async function createCategoryDispatch({ sourceType, values, lines, user }
         Material_Group: line.group,
         Waste_Stream: line.stream,
         Quantity_Kg: Number(Number(line.quantityKg).toFixed(2)),
+        // The row of the stock table the figure was typed on, so the dispatch
+        // reads back at the level it was made at.
+        Entered_At: line.enteredAt || "category",
         Certificate_Requirement: line.certificate,
         Created_On: now,
       }))
